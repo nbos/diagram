@@ -47,8 +47,8 @@ import Diagram.ConstrIntervals (CIs(CIs))
 import qualified Diagram.ConstrIntervals as CIs
 import qualified Diagram.Doubly as D
 
-import Diagram.Evolution.Math (logFact)
-import qualified Diagram.Evolution.Math as Math
+import Diagram.Evolution.Information (logFact)
+import qualified Diagram.Evolution.Information as Info
 import Diagram.Evolution.Mutation (Mutation(..), MutType(..))
 import qualified Diagram.Evolution.Mutation as Mut
 import qualified Diagram.Evolution.Correction as Cor
@@ -102,7 +102,7 @@ variety = JT.variety . jointType
 -- | Compute the difference in information/code length incurred by the
 -- introduction of the current joint type (i.e. no further mutation)
 getIntroInfo :: EvolutionState s -> Double
-getIntroInfo = Math.dInfo <$> numSymbols -- m
+getIntroInfo = Info.dInfo <$> numSymbols -- m
                           <*> view stringLen -- N
                           <*> view jointCount -- nm
                           <*> getCountIntervals -- [(n,n')]
@@ -148,7 +148,7 @@ ddInformation st@(RS bigN _ _ _ _ tst memCIs nm _) (ME mut _ ddns dnm _) =
         DelRight _ -> vm - sz0
         Del2 _ _   -> vm - sz0 - sz1 + 1
 
-  in Math.ddInfo m bigN ils (nm, nm+dnm) (vm, vm')
+  in Info.ddInfo m bigN ils (nm, nm+dnm) (vm, vm')
 
 -- | Return the updated count-intervals of symbols whose counts are
 -- affected by a mut, given the delta-delta-symbol-counts of the mut

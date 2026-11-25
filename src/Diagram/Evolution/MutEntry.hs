@@ -21,8 +21,8 @@ import Diagram.ConstrIntervals (CIs(..))
 import qualified Diagram.ConstrIntervals as CIs
 
 import qualified Diagram.Evolution.Mutation as Mut
-import Diagram.Evolution.Math (logFact)
-import qualified Diagram.Evolution.Math as Math
+import Diagram.Evolution.Information (logFact)
+import qualified Diagram.Evolution.Information as Info
 import Diagram.Evolution.Mutation (Mutation(..), MutType(..), typeOfMut)
 
 --------------------
@@ -67,7 +67,7 @@ eval m bigN nm vm' (ME mut dnsLoss _ dnm _)
   | otherwise = res
   where
     res = dnsLoss + dnmLoss
-    dnmLoss = Math.dnmLoss m bigN nm vm' dnm
+    dnmLoss = Info.dnmLoss m bigN nm vm' dnm
     err' = err . ("eval: " ++)
 
 ------------------

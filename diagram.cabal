@@ -59,8 +59,9 @@ executable diagram
 
     -- Modules included in this executable, other than Main.
     other-modules:    Diagram
-                      Diagram.Types
                       Diagram.Model
+                      Diagram.Model.Information
+                      Diagram.Types
                       Diagram.Pretty
                       Diagram.String
                       Diagram.Simple
@@ -76,7 +77,6 @@ executable diagram
                       Diagram.JointType
                       Diagram.JointType.Random
                       Diagram.Evolution
-                      Diagram.Evolution.Math
                       Diagram.Evolution.Mutation
                       Diagram.Evolution.MutBooks
                       Diagram.Evolution.MutEntry
@@ -84,6 +84,7 @@ executable diagram
                       Diagram.Evolution.SymEntry
                       Diagram.Evolution.TypeState
                       Diagram.Evolution.Correction
+                      Diagram.Evolution.Information
                       Diagram.Information
                       Diagram.ConstrInterval
                       Diagram.ConstrIntervals

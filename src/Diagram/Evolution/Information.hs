@@ -1,4 +1,4 @@
-module Diagram.Evolution.Math (module Diagram.Evolution.Math) where
+module Diagram.Evolution.Information (module Diagram.Evolution.Information) where
 
 import Data.Tuple.Extra (both)
 import Diagram.Information (iLogFactorial)
@@ -11,9 +11,9 @@ logFact = iLogFactorial
 ilog :: Int -> Double
 ilog = log . fromIntegral
 
------------
--- INTRO --
------------
+----------------
+-- INTRO LOSS --
+----------------
 
 -- | Compute the info delta of the introduction of a joint type given
 -- parameters, ignoring effects on the encoding of parameters `m` and
@@ -36,9 +36,9 @@ dInfoComponents m bigN nm ils vm = (nDelta, sDelta, rDelta)
              - logFact nm
     rDelta = fromIntegral nm * ilog vm
 
----------
--- MUT --
----------
+--------------
+-- MUT LOSS --
+--------------
 
 -- | Compute the difference in the info delta from changing parameters:
 -- joint type count n_m (before,after), symbol (new) counts ns

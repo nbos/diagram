@@ -24,7 +24,7 @@ import qualified Diagram.ConstrInterval as CI
 import Diagram.ConstrIntervals (CIs(..))
 import qualified Diagram.ConstrIntervals as CIs
 
-import Diagram.Evolution.Math (logFact)
+import Diagram.Evolution.Information (logFact)
 import Diagram.Evolution.Mutation (Mutation(..),MutType(..))
 import qualified Diagram.Evolution.Mutation as Mut
 import Diagram.Evolution.TypeState (TypeState)

@@ -32,7 +32,6 @@ import qualified Data.HashMap.Strict as HM
 import Diagram.Pretty
 import Diagram.String
 import Diagram.Primitive
-import Diagram.Streaming ()
 import qualified Data.Vector.Unboxed as U
 
 import qualified Diagram.UnionType as UT
