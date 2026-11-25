@@ -38,10 +38,10 @@ import qualified Data.Vector.Unboxed as U
 
 import qualified Streaming.Prelude as S
 import qualified Streaming.ByteString as Q
+import qualified Diagram.Simple as Simple
 import Diagram.Streaming ()
 
 import qualified Diagram.Doubly as D
-import qualified Diagram.Model as Mdl
 import qualified Diagram.ConstrIntervals.Internal as CIs
 import Diagram.Search
 
@@ -91,7 +91,7 @@ main = do
     D.fromStream @_ @U.MVector bigN $ S.copy $ -- dly
     S.map fromEnum $ -- i8 -> i64
     fmap fst $ -- discard ()
-    Mdl.countAtoms $ S.copy $ -- ns
+    Simple.countAtoms $ S.copy $ -- ns
     withPB bigN "Gathering joint counts and positions in the string" $
     Q.unpack $ Q.fromHandle h
   -- putStrLn ""
