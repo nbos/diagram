@@ -61,7 +61,6 @@ executable diagram
     other-modules:    Diagram
                       Diagram.Model
                       Diagram.Model.Information
-                      Diagram.Types
                       Diagram.Pretty
                       Diagram.String
                       Diagram.Simple
