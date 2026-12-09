@@ -28,70 +28,16 @@ import Diagram.JointType (JointType(..))
 
 import Diagram.Util
 
-err :: String -> a
-err = error . ("JointType.Random." ++)
-
 -- ----------------------- --
 -- -- RANDOM GENERATION -- --
 -- ----------------------- --
 
--- | O(n^2) Generate all refinements given joints indexed both ways
--- starting with the empty refinement, ending with the same as input
---
--- >>> import qualified Diagram.Joints as Jts
--- >>> enum $ Jts.sized $ Jts.doubleIndex 256 $ Jts.fromList [1,2,3,2]
--- [ fromLists ([],[])
--- , fromLists ([3],[2])
--- , fromLists ([2],[3])
--- , fromLists ([2,3],[2,3])
--- , fromLists ([1],[2])
--- , fromLists ([1,3],[2])
--- , fromLists ([1,2],[2,3])
--- , fromLists ([1,2,3],[2,3]) ]
-enum :: forall a. Joints2S a -> [JointType]
-enum (J2S byFst0 bySnd0) = concatMap givenU0 u0s
-  where -- (enumerate u0 powerset, then hitting set enum)
-    u0s :: [[(Sym, Map Sym a)]]
-    u0s = combs $ M.toAscList byFst0 -- deconstruct, select
-
-    givenU0 :: [(Sym, Map Sym a)] -> [JointType]
-    givenU0 s0ns0ss = JT u0 . UT.fromDistinctAscList
-                      <$> go byFst (M.toAscList bySnd)
-      where
-        byFst = M.fromAscList s0ns0ss -- reconstruct
-        bySnd = fmap (`M.intersection` byFst) $ -- restrict to s0s
-                bySnd0 `M.intersection` s1s -- restrict to s1s
-        (u0,s1s) = UT.fromDistinctAscList *** M.unions $ unzip s0ns0ss
-
-    go :: Map Sym (Map Sym a) -> [(Sym, Map Sym a)] -> [[Sym]]
-    go _ [] = [[]]
-    go byFst ((s1,s0s):bySnd)
-      | malformed = error "enumRefinements: malformed"
-      | notFree = sel
-      | otherwise = notSel ++ sel
-      where
-        ns1s = byFst `M.intersection` s0s
-        malformed = any (s1 `M.notMember`) ns1s
-        notFree = any ((== 1) . M.size) ns1s
-        sel = (s1:) <$> go byFst bySnd -- leave s1 in
-
-        -- remove s1 if not selected
-        ns1s' = M.delete s1 <$> ns1s
-        byFst' = ns1s' `M.union` byFst
-        notSel = go byFst' bySnd
-
--- | O(n^2) Generate all combinations
-combs :: [a] -> [[a]]
-combs [] = [[]]
-combs (a:as) = ass ++ fmap (a:) ass
-  where ass = combs as
-
 -- | State record to track the two maps and two sets
 data GenerationState a = GenerationState {
-  -- NOTE: Map Int instead of IntMap because we want O(1) size
-  -- and O(log n) elemAt.
   _jtsByFst :: !(Map Sym ([(Sym,a)], Map Sym a)),
   _jtsBySnd :: !(Map Sym ([(Sym,a)], Map Sym a)),
+    -- NOTE: Map Int instead of IntMap because we want O(1) size and
+    -- O(log n) elemAt.
   _fstUnion :: !IntSet,
   _sndUnion :: !IntSet,
   _refJoints :: !(Map (Sym,Sym) a)
@@ -195,3 +141,61 @@ genRandomWith r (J2S byFst0 bySnd0) =
         if Just s0 `notElem` deleted0 then goElimFst True s0 -- rec
           else do fstUnion %= IS.insert s0
                   refJoints %= M.insert (s0,s1) a01 -- null staged0
+
+err :: String -> a
+err = error . ("JointType.Random." ++)
+
+-------------------------------
+-- COMPREHENSIVE ENUMERATION --
+-------------------------------
+
+-- | O(n^2) Generate all refinements given joints indexed both ways
+-- starting with the empty refinement, ending with the same as input
+--
+-- >>> import qualified Diagram.Joints as Jts
+-- >>> enum $ Jts.sized $ Jts.doubleIndex 256 $ Jts.fromList [1,2,3,2]
+-- [ fromLists ([],[])
+-- , fromLists ([3],[2])
+-- , fromLists ([2],[3])
+-- , fromLists ([2,3],[2,3])
+-- , fromLists ([1],[2])
+-- , fromLists ([1,3],[2])
+-- , fromLists ([1,2],[2,3])
+-- , fromLists ([1,2,3],[2,3]) ]
+enum :: forall a. Joints2S a -> [JointType]
+enum (J2S byFst0 bySnd0) = concatMap givenU0 u0s
+  where -- (enumerate u0 powerset, then hitting set enum)
+    u0s :: [[(Sym, Map Sym a)]]
+    u0s = combs $ M.toAscList byFst0 -- deconstruct, select
+
+    givenU0 :: [(Sym, Map Sym a)] -> [JointType]
+    givenU0 s0ns0ss = JT u0 . UT.fromDistinctAscList
+                      <$> go byFst (M.toAscList bySnd)
+      where
+        byFst = M.fromAscList s0ns0ss -- reconstruct
+        bySnd = fmap (`M.intersection` byFst) $ -- restrict to s0s
+                bySnd0 `M.intersection` s1s -- restrict to s1s
+        (u0,s1s) = UT.fromDistinctAscList *** M.unions $ unzip s0ns0ss
+
+    go :: Map Sym (Map Sym a) -> [(Sym, Map Sym a)] -> [[Sym]]
+    go _ [] = [[]]
+    go byFst ((s1,s0s):bySnd)
+      | malformed = error "enumRefinements: malformed"
+      | notFree = sel
+      | otherwise = notSel ++ sel
+      where
+        ns1s = byFst `M.intersection` s0s
+        malformed = any (s1 `M.notMember`) ns1s
+        notFree = any ((== 1) . M.size) ns1s
+        sel = (s1:) <$> go byFst bySnd -- leave s1 in
+
+        -- remove s1 if not selected
+        ns1s' = M.delete s1 <$> ns1s
+        byFst' = ns1s' `M.union` byFst
+        notSel = go byFst' bySnd
+
+-- | O(n^2) Generate all combinations
+combs :: [a] -> [[a]]
+combs [] = [[]]
+combs (a:as) = ass ++ fmap (a:) ass
+  where ass = combs as

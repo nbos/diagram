@@ -95,6 +95,9 @@ numSymbols = typeState `views` TS.numSymbols
 jointType :: EvolutionState s -> JointType
 jointType = view $ typeCIs.CIs.jointType
 
+dims :: EvolutionState s -> (Int, Int)
+dims = JT.dims . jointType
+
 -- | vm = sz0 * sz1
 variety :: EvolutionState s -> Int
 variety = JT.variety . jointType
@@ -102,11 +105,11 @@ variety = JT.variety . jointType
 -- | Compute the difference in information/code length incurred by the
 -- introduction of the current joint type (i.e. no further mutation)
 getIntroInfo :: EvolutionState s -> Double
-getIntroInfo = Info.dInfo <$> numSymbols -- m
-                          <*> view stringLen -- N
-                          <*> view jointCount -- nm
-                          <*> getCountIntervals -- [(n,n')]
-                          <*> variety -- vm
+getIntroInfo = Info.deltaInfo <$> numSymbols -- m
+                              <*> view stringLen -- N
+                              <*> view jointCount -- nm
+                              <*> getCountIntervals -- [(n,n')]
+                              <*> dims -- (sz0, sz1)
 
 getCountIntervals :: EvolutionState s -> [(Count,Count)]
 getCountIntervals = snd <<$>> getSymCountIntervals

@@ -45,7 +45,7 @@ import Diagram.Evolution.Mutation (Mutation(..), MutType(..), typeOfMut)
 --  +-----[ mutLoss = dnsLoss + dnmLoss ]------------+
 data MutEntry = ME
   { _mutation        :: !Mutation     -- mut
-  , _ddSymCountsLoss :: !Double       -- ddnsLoss
+  , _ddSymCountsLoss :: !Double       -- pLoss
   , _ddSymCounts     :: !(IntMap Int) -- ddns
   , _dJointCount     :: !Int          -- dnm (ddnm)
   , _sites           :: !CIs }        -- cis
@@ -54,19 +54,19 @@ makeLenses ''MutEntry
 
 -- | Evaluate full loss given parameters
 eval :: Int -> Int -> Int -> Int -> MutEntry -> Double
-eval m bigN nm vm' (ME mut dnsLoss _ dnm _)
+eval m bigN nm vm' (ME mut pLoss _ dnm _)
   | isInfinite res = err' $ "Books.eval: infinite loss: "
                      ++ "m=" ++ show m
                      ++ ", bigN=" ++ show bigN
                      ++ ", nm=" ++ show nm
                      ++ ", vm'=" ++ show vm'
                      ++ ", mut=" ++ show mut
-                     ++ ", dnsLoss=" ++ show dnsLoss
+                     ++ ", pLoss=" ++ show pLoss
                      ++ ", dnm=" ++ show dnm
                      ++ ", dnmLoss=" ++ show dnmLoss
   | otherwise = res
   where
-    res = dnsLoss + dnmLoss
+    res = pLoss + dnmLoss
     dnmLoss = Info.dnmLoss m bigN nm vm' dnm
     err' = err . ("eval: " ++)
 

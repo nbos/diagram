@@ -2,6 +2,8 @@ module Diagram.Evolution.Information (module Diagram.Evolution.Information) wher
 
 import Data.Tuple.Extra (both)
 import Diagram.Information (iLogFactorial)
+import Diagram.Evolution.Mutation
+import Diagram.Util
 
 -- | log(x!)
 logFact :: Int -> Double
@@ -11,101 +13,82 @@ logFact = iLogFactorial
 ilog :: Int -> Double
 ilog = log . fromIntegral
 
-----------------
--- INTRO LOSS --
-----------------
+----------------------
+-- INTRO DELTA INFO --
+----------------------
 
 -- | Compute the info delta of the introduction of a joint type given
--- parameters, ignoring effects on the encoding of parameters `m` and
--- `N`, as well as the cost to describe the joint type itself
--- (`tDelta`).
-dInfo :: Int -> Int -> Int -> [(Int,Int)] -> Int -> Double
-dInfo m bigN nm ils vm = nDelta + sDelta + rDelta
-  where (nDelta, sDelta, rDelta) = dInfoComponents m bigN nm ils vm
+-- parameters, omitting effects on the encoding of parameters `m` and
+-- `N`.
+deltaInfo :: Int -> Int -> Int -> [(Int,Int)] -> (Int, Int) -> Double
+deltaInfo = uncurry3 ((+) .: (+)) .::. deltaInfoComponents
 
 -- | Return three components (terms) of the difference in information of
--- the modeled encoding of the string, omiting changes to parameters `m`
--- and `N`, and the cost to describe the joint type itself (`tDelta`).
-dInfoComponents :: Int -> Int -> Int -> [(Int,Int)] -> Int ->
-                   (Double, Double, Double)
-dInfoComponents m bigN nm ils vm = (nDelta, sDelta, rDelta)
-  where
-    mpN = m + bigN
-    nDelta = logFact (mpN - nm) - ilog m - logFact (mpN - 1)
-    sDelta = sum (uncurry (-) . both logFact <$> ils)
-             - logFact nm
-    rDelta = fromIntegral nm * ilog vm
+-- the modeled encoding of the string, omitting changes to parameters
+-- `m` and `N`.
+deltaInfoComponents :: Int -> Int -> Int -> [(Int,Int)] -> (Int, Int) ->
+                       (Double, Double, Double)
+deltaInfoComponents m bigN nm ils szs = ( tDeltaInfo m szs
+                                        , nDeltaInfo m bigN nm szs
+                                        , pDeltaInfo ils )
+
+-- | Delta information on the encoding of the types after an
+-- introduction of the m'th type with given dimensionality.
+tDeltaInfo :: Int -> (Int, Int) -> Double
+tDeltaInfo m (sz0, sz1) = 2*ilog m
+  + 2*logFact m - logFact sz0 - logFact sz1
+  - logFact (m - sz0) - logFact (m - sz1)
+
+-- | Delta information on the encoding of the counts vector after an
+-- introduction with given joint count and dimensionality
+nDeltaInfo :: Int -> Int -> Int -> (Int, Int) -> Double
+nDeltaInfo m bigN nm (sz0, sz1) = logFact num - logFact denom
+                                  + logFact mm1 - logFact bigNpmm1
+  where mm1 = m - 1
+        bigNpmm1 = bigN + mm1
+        vm = sz0 * sz1
+        denom = mm1 + vm
+        num = bigN - nm + denom
+
+-- | Delta information on the encoding of the permutation after an
+-- introduction having given effect on previously defined symbol's
+-- counts (before, after)
+pDeltaInfo :: [(Int,Int)] -> Double
+pDeltaInfo = sum . fmap (uncurry (-) . both logFact)
 
 --------------
 -- MUT LOSS --
 --------------
 
--- | Compute the difference in the info delta from changing parameters:
--- joint type count n_m (before,after), symbol (new) counts ns
--- (before,after, i.e. n',n''), and joint type variety
--- (before,after). Doesn't include difference in the cost to encode the
--- joint type (`tDelta`).
-ddInfo :: Int -> Int -> [(Int,Int)] -> (Int,Int) -> (Int,Int) -> Double
-ddInfo m bigN ils' nms vms = nDD + sDD + rDD
-  where (nDD, sDD, rDD) = ddInfoComponents m bigN ils' nms vms
+-- | (1)
+tMutLoss :: Int -> (Int, Int) -> Mutation -> Double
+tMutLoss m (a,b) mut = case mut of
+  AddLeft _  -> ilog (m-a) - ilog (a+1)
+  AddRight _ -> ilog (m-b) - ilog (b+1)
+  Add2 _ _   -> ilog ((m-a)*(m-b)) - ilog ((a+1)*(b+1))
+  DelLeft _  -> ilog a - ilog (m-a+1)
+  DelRight _ -> ilog b - ilog (m-b+1)
+  Del2 _ _   -> ilog (a*b) - ilog ((m-a+1)*(m-b+1))
 
-ddInfoComponents :: Int -> Int -> [(Int,Int)] -> (Int,Int) -> (Int,Int) ->
-                    (Double, Double, Double)
-ddInfoComponents m bigN ils' (nm,nm') (vm,vm') = (nDD, sDD, rDD)
-  where
-    mpN = m + bigN
-    nDD = logFact (mpN - nm') - logFact (mpN - nm)
-
-    sDD = logFact nm - logFact nm'
-          + sum (uncurry (-) . both logFact <$> ils')
-          -- (`logFact ni` (old symbol count) cancel out)
-
-    rDD = rInfo' - rInfo
-    rInfo' = fromIntegral nm' * ilog vm' -- rInfo == rDelta
-    rInfo = fromIntegral nm * ilog vm -- rInfo == rDelta
-
--- LOSS --
-
--- | Compute the part of the loss function (delta delta (d2)
--- information, minus the terms independent of mutation) that is
--- dependent on the difference in joint counts incurred by the mutation
-dnmLoss :: Int -> Int -> Int -> Int -> Int -> Double
-dnmLoss m bigN nm vm' dnm = nLoss + sLossA + rLoss
+-- | (2)
+nMutLoss :: Int -> Int -> Int -> (Int, Int) -> Mutation -> Int -> Double
+nMutLoss m bigN nm (a,b) mut dnm = logFact (bigN + mm1pab' - nm')
+                                   - logFact (bigN + mm1pab - nm)
+                                   + logFact mm1pab - logFact mm1pab'
   where
     nm' = nm + dnm
-    nLoss = logFact (m + bigN - nm')
-    sLossA = -logFact nm'
-    rLoss | nm' == 0 = 0
-          | otherwise = fromIntegral nm' * ilog vm'
+    mm1 = m - 1
+    mm1pab = mm1 + ab
+    mm1pab' = mm1 + ab'
+    ab = a * b
+    ab' = case mut of
+      AddLeft _  -> ab + b
+      AddRight _ -> ab + a
+      Add2 _ _   -> ab + a + b + 1
+      DelLeft _  -> ab - b
+      DelRight _ -> ab - a
+      Del2 _ _   -> ab - a - b + 1
 
--- | Compute the part of the loss function (delta delta information,
--- minus the terms independent of mutation) that is dependent on the
--- difference in symbol counts (before, after) incurred by the mutation
-dnsLoss :: [(Int,Int)] -> Double
-dnsLoss = sum . fmap (uncurry (-) . both logFact)
-
--- | Update the dnsLoss with new symbol counts differences (before,
--- after). NOTE: this accumulates float error.
-ddnsLoss :: Double -> [(Int,Int)] -> Double
-ddnsLoss loss ils = loss + sum (uncurry (-) . both logFact <$> ils)
-
--- old --
-
--- | Loss function is the delta-delta-info (ddInfo) of mutations without
--- the terms which are constant accross all mutations
-ddLoss :: Int -> Int -> [(Int,Int)] -> Int -> Int -> Double
-ddLoss m bigN ils' nm' vm' = nLoss + sLoss + rLoss
-  where
-    nLoss = logFact (m + bigN - nm')
-    sLoss = -logFact nm' + sum (uncurry (-) . both logFact <$> ils')
-    rLoss = fromIntegral nm' * ilog vm'
-
--- | Return the difference between the deltaDeltaInfo and the mutLoss
--- (ddLoss). This is the sum of the terms of deltaDeltaInfo which are
--- constant across all mutations.
-ddLossComplement :: Int -> Int -> Int -> Int -> Double
-ddLossComplement m bigN nm vm = nLossC + sLossC + rLossC
-  where
-    nLossC = - logFact (m + bigN - nm)
-    sLossC = logFact nm
-    rLossC = - (fromIntegral nm * ilog vm)
+-- | (3)
+pMutLoss :: [(Int,Int)] -> Double
+pMutLoss = sum . fmap (uncurry (-) . both logFact)
