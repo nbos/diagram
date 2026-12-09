@@ -118,3 +118,46 @@ update e@(ME mut _ _ _ _) = delete mut >> insert e
 
 err :: String -> a
 err = error . ("MutBooks." ++)
+
+minimumSum :: (Ord a, Ord b) =>
+              (r -> a) -> (a -> Double) -> Map a r ->
+              (r -> b) -> (b -> Double) -> Map b r -> (Double, r)
+minimumSum getA f byA0 getB g byB0 =
+  let ((minA, rA), byA) = M.deleteFindMin byA0 -- pop A
+      maxB = getB rA
+      valA = f minA + g maxB
+      (byB, _, _) = M.splitLookup maxB byB0
+
+      ((minB, rB), byB') = M.deleteFindMin byB -- pop B
+      maxA = getA rB
+      valB = f maxA + g minB
+      (byA', _, _) = M.splitLookup maxA byA
+
+      (minVal, minR) | valA <= valB = (valA, rA)
+                     | otherwise    = (valB, rB)
+
+  in go minVal minR byA' maxA byB' maxB
+
+  where
+    go !minVal !minR !byA !maxA !byB !maxB
+      | M.null byA || M.null byB = (minVal, minR) -- base case
+
+      | M.size byA <= M.size byB = -- pop A
+          let ((a, r), byA') = M.deleteFindMin byA
+              b = getB r
+              val = f a + g b
+              (byB', maxB') | b < maxB = (fst3 $ M.splitLookup b byB, b)
+                            | otherwise = (byB, maxB)
+              (minVal', minR') | val < minVal = (val, r)
+                               | otherwise = (minVal, minR)
+          in go minVal' minR' byA' maxA byB' maxB'
+
+      | otherwise = -- pop B
+          let ((b, r), byB') = M.deleteFindMin byB
+              a = getA r
+              val = f a + g b
+              (byA', maxA') | a < maxA = (fst3 $ M.splitLookup a byA, a)
+                            | otherwise = (byA, maxA)
+              (minVal', minR') | val < minVal = (val, r)
+                               | otherwise = (minVal, minR)
+          in go minVal' minR' byA' maxA' byB' maxB
