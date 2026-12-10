@@ -141,17 +141,7 @@ ddInformation st@(RS bigN _ _ _ _ tst memCIs nm _) (ME mut _ ddns dnm _) =
   let m = TS.numSymbols tst
       ils = getMutCountIntervals st ddns
       jt = memCIs^.CIs.jointType
-      (sz0, sz1) = JT.dims jt
-      vm = JT.variety jt
-      vm' = case mut of
-        AddLeft _  -> vm + sz1
-        AddRight _ -> vm + sz0
-        Add2 _ _   -> vm + sz0 + sz1 + 1
-        DelLeft _  -> vm - sz1
-        DelRight _ -> vm - sz0
-        Del2 _ _   -> vm - sz0 - sz1 + 1
-
-  in Info.ddInfo m bigN ils (nm, nm+dnm) (vm, vm')
+  in Info.mutLoss m bigN nm ils (JT.dims jt) mut dnm
 
 -- | Return the updated count-intervals of symbols whose counts are
 -- affected by a mut, given the delta-delta-symbol-counts of the mut
@@ -171,23 +161,16 @@ streamLosses :: forall m. MonadIO m => EvolutionState (PrimState m) ->
                 Stream (Of (Double, MutEntry)) m ()
 streamLosses (RS bigN _ _ _ _ tst memCIs nm books) =
   withPB booksSize "Evaluating losses" $
-    sequence_ $ zipWith (S.map . toFst) lossFns entries
+    sequence_ $ fmap (S.map $ toFst lossFn) entries
   where
     m = TS.numSymbols tst
     jt = memCIs^.CIs.jointType
     MutBooks als ars a2s dls drs d2s allMuts _ = books
     booksSize = M.size allMuts
 
-    (sz0,sz1) = JT.dims jt
-    vm = sz0 * sz1
-    lossFns :: [MutEntry -> Double]
-    lossFns = ME.eval m bigN nm <$> vm's
-    vm's = [ vm + sz1 -- addLeft
-           , vm + sz0 -- addRight
-           , vm + sz0 + sz1 + 1 -- add2
-           , vm - sz1 -- delLeft
-           , vm - sz0 -- delRight
-           , vm - sz0 - sz1 + 1 ] :: [Int] -- del2
+    szs = JT.dims jt
+    lossFn :: MutEntry -> Double
+    lossFn = ME.eval m bigN nm szs -- FIXME: replace w/ Books.min --
 
     -- TODO: optimize only walking through necessary start of maps
     entries :: [Stream (Of MutEntry) m ()]

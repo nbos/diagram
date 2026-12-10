@@ -119,6 +119,11 @@ update e@(ME mut _ _ _ _) = delete mut >> insert e
 err :: String -> a
 err = error . ("MutBooks." ++)
 
+-- TODO: call with an initial (minVal, minR) pair (choose one
+-- arbitrarily for first mut type, then carry previous best to cut down
+-- on subsequent calls for the other mut types), with functions `inv_f`
+-- and `inv_g` to compute bounds from it (would need an inverse gamma
+-- function to call with dnmLoss function)
 minimumSum :: (Ord a, Ord b) =>
               (r -> a) -> (a -> Double) -> Map a r ->
               (r -> b) -> (b -> Double) -> Map b r -> (Double, r)

@@ -56,13 +56,22 @@ nDeltaInfo m bigN nm (sz0, sz1) = logFact num - logFact denom
 pDeltaInfo :: [(Int,Int)] -> Double
 pDeltaInfo = sum . fmap (uncurry (-) . both logFact)
 
----------------------------------
--- MUT LOSS BY MODEL COMPONENT --
----------------------------------
+--------------
+-- MUT LOSS --
+--------------
+
+mutLoss :: Int -> Int -> Int -> [(Int,Int)] ->
+           (Int, Int) -> Mutation -> Int -> Double
+mutLoss m bigN nm ils (a,b) mut dnm =
+  tMutLoss m (a,b) mut
+  + nMutLoss m bigN nm (a,b) mut dnm
+  + pMutLoss ils
+
+-- BY COMPONENT --
 
 -- | (1)
-tLoss :: Int -> (Int, Int) -> Mutation -> Double
-tLoss m (a,b) mut = case mut of
+tMutLoss :: Int -> (Int, Int) -> Mutation -> Double
+tMutLoss m (a,b) mut = case mut of
   AddLeft _  -> ilog (m-a) - ilog (a+1)
   AddRight _ -> ilog (m-b) - ilog (b+1)
   Add2 _ _   -> ilog ((m-a)*(m-b)) - ilog ((a+1)*(b+1))
@@ -71,8 +80,8 @@ tLoss m (a,b) mut = case mut of
   Del2 _ _   -> ilog (a*b) - ilog ((m-a+1)*(m-b+1))
 
 -- | tLoss for each type of Mutation
-tLosses :: Int -> (Int, Int) -> [Double]
-tLosses m (a,b) = [ addLeft
+tMutLosses :: Int -> (Int, Int) -> [Double]
+tMutLosses m (a,b) = [ addLeft
                   , addRight
                   , addLeft + addRight
                   , delLeft
@@ -85,8 +94,8 @@ tLosses m (a,b) = [ addLeft
     delRight = ilog    b  - ilog (m-b+1)
 
 -- | (2)
-nLoss :: Int -> Int -> Int -> (Int, Int) -> Mutation -> Int -> Double
-nLoss m bigN nm (a,b) mut dnm = logFact (bigN + mm1pab' - nm')
+nMutLoss :: Int -> Int -> Int -> (Int, Int) -> Mutation -> Int -> Double
+nMutLoss m bigN nm (a,b) mut dnm = logFact (bigN + mm1pab' - nm')
                                 - logFact (bigN + mm1pab - nm)
                                 + logFact mm1pab - logFact mm1pab'
   where
@@ -105,16 +114,40 @@ nLoss m bigN nm (a,b) mut dnm = logFact (bigN + mm1pab' - nm')
 
 
 -- | (3)
-pLoss :: [(Int,Int)] -> Double
-pLoss = sum . fmap (uncurry (-) . both logFact)
+pMutLoss :: [(Int,Int)] -> Double
+pMutLoss = sum . fmap (uncurry (-) . both logFact)
 
 --------------------------
 -- MUT LOSS BY VARIABLE --
 --------------------------
 
+-- TODO: factor w/ dimMutLosses
+dimMutLoss :: Int -> Int -> Int -> (Int, Int) -> Mutation -> Double
+dimMutLoss m bigN nm (a,b) mut = c + nlfmm1pab'
+  where
+    mm1 = m - 1
+    mm1pab = mm1 + ab
+    c :: Double
+    c = - logFact (bigN + mm1pab - nm)
+        + logFact mm1pab
+
+    nlfmm1pab' :: Double
+    nlfmm1pab' = - logFact (mm1pab + dab)
+    ab = a * b
+    dab = dabFromMut mut (a,b)
+
+dabFromMut :: Mutation -> (Int, Int) -> Int
+dabFromMut mut (a,b) = case mut of
+  AddLeft _  -> b
+  AddRight _ -> a
+  Add2 _ _   -> a + b + 1
+  DelLeft _  -> -b
+  DelRight _ -> -a
+  Del2 _ _   -> -a - b + 1
+
 -- | Constant (per mut) for a given dim. Call once per step.
-dimLosses :: Int -> Int -> Int -> (Int, Int) -> [Double]
-dimLosses m bigN nm (a,b) = (c +) <$> nlfmm1pab's
+dimMutLosses :: Int -> Int -> Int -> (Int, Int) -> [Double]
+dimMutLosses m bigN nm (a,b) = (c +) <$> nlfmm1pab's
   where
     mm1 = m - 1
     mm1pab = mm1 + ab
@@ -128,17 +161,17 @@ dimLosses m bigN nm (a,b) = (c +) <$> nlfmm1pab's
     dabs = [ b
            , a
            , a + b + 1
-           , - b
-           , - a
-           , - a - b + 1 ]
+           , -b
+           , -a
+           , -a - b + 1 ]
 
 -- | Changes at every nm change. Call once per mut entry per step, in
 -- reverse order of dnm.
-dnmLoss :: Int -> Int -> Int -> Int -> Int -> Double
-dnmLoss m bigN nm vm' dnm = logFact (bigN + m - 1 - nm + vm' - dnm)
+dnmMutLoss :: Int -> Int -> Int -> Int -> Int -> Double
+dnmMutLoss m bigN nm vm' dnm = logFact (bigN + m - 1 - nm + vm' - dnm)
                             -- log ((N - nm' + m + vm' - 1)!)
 
 -- | Constant for ddns. Call once per mut entry initialization. Maintain
 -- value when ddns's change.
-dnsLoss :: [(Int,Int)] -> Double
-dnsLoss = sum . fmap (uncurry (-) . both logFact)
+dnsMutLoss :: [(Int,Int)] -> Double
+dnsMutLoss = sum . fmap (uncurry (-) . both logFact)

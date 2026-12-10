@@ -53,21 +53,25 @@ data MutEntry = ME
 makeLenses ''MutEntry
 
 -- | Evaluate full loss given parameters
-eval :: Int -> Int -> Int -> Int -> MutEntry -> Double
-eval m bigN nm vm' (ME mut pLoss _ dnm _)
+eval :: Int -> Int -> Int -> (Int,Int) -> MutEntry -> Double
+eval m bigN nm (a,b) (ME mut dnsLoss _ dnm _)
   | isInfinite res = err' $ "Books.eval: infinite loss: "
                      ++ "m=" ++ show m
                      ++ ", bigN=" ++ show bigN
                      ++ ", nm=" ++ show nm
-                     ++ ", vm'=" ++ show vm'
+                     ++ ", (a,b)=" ++ show (a,b)
                      ++ ", mut=" ++ show mut
-                     ++ ", pLoss=" ++ show pLoss
+                     ++ ", dnsLoss=" ++ show dnsLoss
                      ++ ", dnm=" ++ show dnm
                      ++ ", dnmLoss=" ++ show dnmLoss
   | otherwise = res
   where
-    res = pLoss + dnmLoss
-    dnmLoss = Info.dnmLoss m bigN nm vm' dnm
+    res = dimLoss + dnmLoss + dnsLoss
+    dimLoss = Info.dimMutLoss m bigN nm (a,b) mut
+    vm = a*b -- ab
+    dvm = Info.dabFromMut mut (a,b)
+    vm' = vm + dvm
+    dnmLoss = Info.dnmMutLoss m bigN nm vm' dnm
     err' = err . ("eval: " ++)
 
 ------------------
