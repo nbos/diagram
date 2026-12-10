@@ -10,8 +10,11 @@ import Control.Monad
 import Control.Lens hiding (both,last1,Index,(:>),index)
 import Control.Monad.State.Strict
 
-import Data.Tuple.Extra
+import Data.Ord
 import Data.Maybe
+import Data.Tuple.Extra
+import qualified Data.List.Extra as L
+
 import Data.Set (Set)
 import qualified Data.Set as Set
 import Data.Map.Strict (Map)
@@ -45,8 +48,8 @@ data MutBooks s = MutBooks
 type Books1 = Books IntMap
 type Books2 = Books (Map (Int,Int)) -- TODO?: IntMap `Compose` IntMap
 data Books ix = Books
-  { _byDnm     :: !(Map Int    (ix MutEntry)) -- Map Int bc we need size
-  , _byDnsLoss :: !(Map Double (ix MutEntry))
+  { _byDnm     :: !(Map (Down Int) (ix MutEntry)) -- max dnm will min loss
+  , _byDnsLoss :: !(Map Double     (ix MutEntry)) -- min loss is min loss
   , _bySym     :: !(ix MutEntry) }
 
 makeLenses ''Books
@@ -82,23 +85,23 @@ infixl 9 !
 
 lookup :: Mutation -> MutBooks s -> Maybe MutEntry
 lookup = \case
-  AddLeft s0  -> lookup1 s0  . _addLeftBooks
+  AddLeft  s0 -> lookup1 s0  . _addLeftBooks
   AddRight s1 -> lookup1 s1 . _addRightBooks
-  Add2 s0 s1  -> lookup2 s0 s1  . _add2Books
-  DelLeft s0  -> lookup1 s0  . _delLeftBooks
+  Add2  s0 s1 -> lookup2 s0 s1  . _add2Books
+  DelLeft  s0 -> lookup1 s0  . _delLeftBooks
   DelRight s1 -> lookup1 s1 . _delRightBooks
-  Del2 s0 s1  -> lookup2 s0 s1  . _del2Books
+  Del2  s0 s1 -> lookup2 s0 s1  . _del2Books
 
 -- | Insert an entry in the books
 insert :: PrimMonad m => MutEntry -> MutBooksT m ()
 insert e@(ME mut _ ddns _ _) = do
   modify $ case mut of
-    AddLeft s0  -> addLeftBooks  %~ insert1 s0 e
+    AddLeft  s0 -> addLeftBooks  %~ insert1 s0 e
     AddRight s1 -> addRightBooks %~ insert1 s1 e
-    Add2 s0 s1  -> add2Books     %~ insert2 s0 s1 e
-    DelLeft s0  -> delLeftBooks  %~ insert1 s0 e
+    Add2  s0 s1 -> add2Books     %~ insert2 s0 s1 e
+    DelLeft  s0 -> delLeftBooks  %~ insert1 s0 e
     DelRight s1 -> delRightBooks %~ insert1 s1 e
-    Del2 s0 s1  -> del2Books     %~ insert2 s0 s1 e
+    Del2  s0 s1 -> del2Books     %~ insert2 s0 s1 e
   affected <- use byAffected
   forM_ (IM.keys ddns) $ MV.modify affected $ Set.insert mut
 
@@ -106,12 +109,12 @@ insert e@(ME mut _ ddns _ _) = do
 -- associated with that mutation.
 delete :: PrimMonad m => Mutation -> MutBooksT m ()
 delete = \case
-  AddLeft s0  -> addLeftBooks  %= delete1 s0
+  AddLeft  s0 -> addLeftBooks  %= delete1 s0
   AddRight s1 -> addRightBooks %= delete1 s1
-  Add2 s0 s1  -> add2Books     %= delete2 s0 s1
-  DelLeft s0  -> delLeftBooks  %= delete1 s0
+  Add2  s0 s1 -> add2Books     %= delete2 s0 s1
+  DelLeft  s0 -> delLeftBooks  %= delete1 s0
   DelRight s1 -> delRightBooks %= delete1 s1
-  Del2 s0 s1  -> del2Books     %= delete2 s0 s1
+  Del2  s0 s1 -> del2Books     %= delete2 s0 s1
 
 -- | Delete the old entry associated with the mutation of the given
 -- entry and insert the new one. Assumes the entry's mutation had an
@@ -121,6 +124,11 @@ update e@(ME mut _ _ _ _) = delete mut >> insert e
 
 affectedMuts :: PrimMonad m => MutBooks (PrimState m) -> Sym -> m (Set Mutation)
 affectedMuts mb = MV.read (mb^.byAffected)
+
+findMinLoss :: MutBooks s -> (Double, MutEntry)
+findMinLoss = undefined
+  where
+    -- f = minimumSum
 
 -----------------
 -- BOILERPLATE --
@@ -144,8 +152,8 @@ insert1 s e@(ME mut dnsLoss _ dnm _) (Books dnmIx dnsIx symIx) =
   where
     singl = IM.singleton s e
     insrt col _ = IM.insertWith col s e
-    dnmIx' = M.insertWith (insrt dnmCol) dnm     singl dnmIx
-    dnsIx' = M.insertWith (insrt dnsCol) dnsLoss singl dnsIx
+    dnmIx' = M.insertWith (insrt dnmCol) (Down dnm) singl dnmIx
+    dnsIx' = M.insertWith (insrt dnsCol)    dnsLoss singl dnsIx
     symIx' = IM.insertWith symCol s e symIx
 
     err' = err . (("insert: collision inserting entry for " ++ show mut) ++)
@@ -160,8 +168,8 @@ insert2 s0 s1 e@(ME mut dnsLoss _ dnm _) (Books dnmIx dnsIx symIx) =
     s0s1 = (s0,s1)
     singl = M.singleton s0s1 e
     insrt col _ = M.insertWith col s0s1 e
-    dnmIx' = M.insertWith (insrt dnmCol) dnm     singl dnmIx
-    dnsIx' = M.insertWith (insrt dnsCol) dnsLoss singl dnsIx
+    dnmIx' = M.insertWith (insrt dnmCol) (Down dnm) singl dnmIx
+    dnsIx' = M.insertWith (insrt dnsCol)    dnsLoss singl dnsIx
     symIx' = M.insertWith symCol s0s1 e symIx
 
     err' = err . (("insert: collision inserting entry for " ++ show mut) ++)
@@ -172,7 +180,7 @@ insert2 s0 s1 e@(ME mut dnsLoss _ dnm _) (Books dnmIx dnsIx symIx) =
 delete1 :: Sym -> Books1 -> Books1
 delete1 s (Books dnmIx dnsIx symIx) = Books dnmIx' dnsIx' symIx'
   where
-    dnmIx' = M.update (nothingIf IM.null . IM.delete s) dnm dnmIx
+    dnmIx' = M.update (nothingIf IM.null . IM.delete s) (Down dnm) dnmIx
     dnsIx' = M.update (nothingIf IM.null . IM.delete s) dnsLoss dnsIx
     (ME _ dnsLoss _ dnm _, symIx') = imFindDelete s symIx
 
@@ -180,7 +188,7 @@ delete2 :: Sym -> Sym -> Books2 -> Books2
 delete2 s0 s1 (Books dnmIx dnsIx symIx) = Books dnmIx' dnsIx' symIx'
   where
     s0s1 = (s0,s1)
-    dnmIx' = M.update (nothingIf M.null . M.delete s0s1) dnm dnmIx
+    dnmIx' = M.update (nothingIf M.null . M.delete s0s1) (Down dnm) dnmIx
     dnsIx' = M.update (nothingIf M.null . M.delete s0s1) dnsLoss dnsIx
     (ME _ dnsLoss _ dnm _, symIx') = findDelete s0s1 symIx
 
@@ -194,54 +202,57 @@ imFindDelete k = first (fromMaybe err')
                . IM.updateLookupWithKey (\_ _ -> Nothing) k
   where err' = err $ "imFindDelete: key not in map: " ++ show k
 
+----------
+-- MISC --
+----------
 
 -- TODO: call with an initial (minVal, minR) pair (choose one
 -- arbitrarily for first mut type, then carry previous best to cut down
 -- on subsequent calls for the other mut types), with functions `inv_f`
 -- and `inv_g` to compute bounds from it (would need an inverse gamma
 -- function to call with dnmLoss function)
-minimumSum :: (Ord a, Ord b) =>
-              (r -> a) -> (a -> Double) -> Map a r ->
-              (r -> b) -> (b -> Double) -> Map b r -> (Double, r)
-minimumSum getA f byA0 getB g byB0 =
-  let ((minA, rA), byA) = M.deleteFindMin byA0 -- pop A
-      maxB = getB rA
+minimumSum :: (Ord a, Ord b) => (es -> [e]) -> -- TODO?: NonEmpty?
+              (e -> a) -> (a -> Double) -> Map a es ->
+              (e -> b) -> (b -> Double) -> Map b es -> (Double, e)
+minimumSum elems getA f byA0 getB g byB0 =
+  let ((minA, esA), byA) = M.deleteFindMin byA0 -- pop A
+      (maxB, eA) = L.minimumOn fst $ toFst getB <$> elems esA
       valA = f minA + g maxB
       (byB, _, _) = M.splitLookup maxB byB0
 
-      ((minB, rB), byB') = M.deleteFindMin byB -- pop B
-      maxA = getA rB
+      ((minB, esB), byB') = M.deleteFindMin byB -- pop B
+      (maxA, eB) = L.minimumOn fst $ toFst getA <$> elems esB
       valB = f maxA + g minB
       (byA', _, _) = M.splitLookup maxA byA
 
-      (minVal, minR) | valA <= valB = (valA, rA)
-                     | otherwise    = (valB, rB)
+      (minVal, minE) | valA <= valB = (valA, eA)
+                     | otherwise    = (valB, eB)
 
-  in go minVal minR byA' maxA byB' maxB
+  in go minVal minE byA' maxA byB' maxB
 
   where
-    go !minVal !minR !byA !maxA !byB !maxB
-      | M.null byA || M.null byB = (minVal, minR) -- base case
+    go !minVal !minE !byA !maxA !byB !maxB
+      | M.null byA || M.null byB = (minVal, minE) -- base case
 
       | M.size byA <= M.size byB = -- pop A
-          let ((a, r), byA') = M.deleteFindMin byA
-              b = getB r
+          let ((a, es), byA') = M.deleteFindMin byA
+              (b, e) = L.minimumOn fst $ toFst getB <$> elems es
               val = f a + g b
               (byB', maxB') | b < maxB = (fst3 $ M.splitLookup b byB, b)
                             | otherwise = (byB, maxB)
-              (minVal', minR') | val < minVal = (val, r)
-                               | otherwise = (minVal, minR)
-          in go minVal' minR' byA' maxA byB' maxB'
+              (minVal', minE') | val < minVal = (val, e)
+                               | otherwise = (minVal, minE)
+          in go minVal' minE' byA' maxA byB' maxB'
 
       | otherwise = -- pop B
-          let ((b, r), byB') = M.deleteFindMin byB
-              a = getA r
+          let ((b, es), byB') = M.deleteFindMin byB
+              (a, e) = L.minimumOn fst $ toFst getA <$> elems es
               val = f a + g b
               (byA', maxA') | a < maxA = (fst3 $ M.splitLookup a byA, a)
                             | otherwise = (byA, maxA)
-              (minVal', minR') | val < minVal = (val, r)
-                               | otherwise = (minVal, minR)
-          in go minVal' minR' byA' maxA' byB' maxB
+              (minVal', minE') | val < minVal = (val, e)
+                               | otherwise = (minVal, minE)
+          in go minVal' minE' byA' maxA' byB' maxB
 
 err :: String -> a
 err = error . ("MutBooks." ++)

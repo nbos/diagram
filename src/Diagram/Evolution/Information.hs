@@ -156,14 +156,19 @@ dimMutLosses m bigN nm (a,b) = (c +) <$> nlfmm1pab's
         + logFact mm1pab
 
     nlfmm1pab's :: [Double]
-    nlfmm1pab's = negate . logFact . (mm1pab +) <$> dabs
+    nlfmm1pab's = negate . logFact . (mm1pab +) <$> dabs (a,b)
     ab = a * b
-    dabs = [ b
-           , a
-           , a + b + 1
-           , -b
-           , -a
-           , -a - b + 1 ]
+
+dabs :: (Int, Int) -> [Int]
+dabs (a, b) = [ b
+              , a
+              , a + b + 1
+              , -b
+              , -a
+              , -a - b + 1 ]
+
+vm's :: (Int, Int) -> [Int]
+vm's (a,b) = ((a*b)*) <$> dabs (a,b)
 
 -- | Changes at every nm change. Call once per mut entry per step, in
 -- reverse order of dnm.
