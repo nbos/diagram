@@ -58,7 +58,7 @@ import Diagram.Evolution.MutEntry (MutEntry(..))
 import qualified Diagram.Evolution.MutEntry as ME
 import Diagram.Evolution.MutEntry.Update (Update(..))
 import qualified Diagram.Evolution.MutEntry.Update as MEU
-import Diagram.Evolution.MutBooks (MutBooks(MutBooks), byMut)
+import Diagram.Evolution.MutBooks (MutBooks)
 import qualified Diagram.Evolution.MutBooks as MB
 
 import Diagram.Util
@@ -161,21 +161,20 @@ streamLosses :: forall m. MonadIO m => EvolutionState (PrimState m) ->
                 Stream (Of (Double, MutEntry)) m ()
 streamLosses (RS bigN _ _ _ _ tst memCIs nm books) =
   withPB booksSize "Evaluating losses" $
-    sequence_ $ fmap (S.map $ toFst lossFn) entries
+  S.map (toFst lossFn) entries
   where
     m = TS.numSymbols tst
     jt = memCIs^.CIs.jointType
-    MutBooks als ars a2s dls drs d2s allMuts _ = books
-    booksSize = M.size allMuts
+    allMuts = MB.entries books
+    booksSize = length allMuts -- O(n)
 
     szs = JT.dims jt
     lossFn :: MutEntry -> Double
     lossFn = ME.eval m bigN nm szs -- FIXME: replace w/ Books.min --
 
     -- TODO: optimize only walking through necessary start of maps
-    entries :: [Stream (Of MutEntry) m ()]
-    entries = S.each . flatten <$> [ als, ars, a2s, dls, drs, d2s ]
-    flatten = concatMap (concatMap M.elems . M.elems) . IM.elems
+    entries :: Stream (Of MutEntry) m ()
+    entries = S.each allMuts
 
 ---------------
 -- APPLY MUT --
@@ -260,7 +259,6 @@ pushMut me@(ME mut _ mutDdns mutDnm _) = do
   --
 
   -- APPLY ENTRY UPDATES
-  mutEntries <- use $ mutBooks.byMut
   let mutEntryUpdatesCount = M.size mutEntryUpdates
   pb <- liftIO $ newPB mutEntryUpdatesCount "Updating affected mutation entries"
   let apply :: MutEntry -> Update -> StateT (MutBooks (PrimState m)) m MutEntry
@@ -269,8 +267,8 @@ pushMut me@(ME mut _ mutDdns mutDnm _) = do
       update = apply >==> MB.update >=> const (liftIO $ incPB pb)
       -- . ME.validate newTypJT str n'Of
 
-  zoom mutBooks $ sequence_ $ M.intersectionWith update
-    mutEntries mutEntryUpdates
+  zoom mutBooks $ forM_ (M.toList mutEntryUpdates) $ \(mu,meu) ->
+    gets (MB.! mu) >>= flip update meu
 
   -- INSERT NEWLY ENABLED ENTRIES
   let ime@(ME imut _ _ _ _) = ME.recip me
@@ -515,9 +513,9 @@ validate (RS bigN dly ns allCIs _ tst memCIs nm books) = do
     err'' ("sym entries for " ++ show s ++ " (right)") (se1,se1')
 
   str <- D.toList dly
-  forM_ (M.toList $ books^.MB.byMut) $
-    \(mut, ME _ _ ddns dnm cis@(CIs mutJT _ _ _)) ->
-      case M.lookup mut (books'^.MB.byMut) of
+  forM_ (MB.entries books) $
+    \(ME mut _ ddns dnm cis@(CIs mutJT _ _ _)) ->
+      case MB.lookup mut books' of
         Nothing -> err' ("extra mut entry found: " ++ pShow mut)
         Just (ME _ _ ddns' dnm' cis') -> do
           when (ddns /= ddns') $
@@ -532,8 +530,8 @@ validate (RS bigN dly ns allCIs _ tst memCIs nm books) = do
             ("Evolution.validate: mismatch in CIs for mut "
              ++ pShow mut ++ ": ") cis cis'
 
-  forM_ (M.toList $ books'^.MB.byMut) $ \(mut, _) ->
-    case M.lookup mut (books^.MB.byMut) of
+  forM_ (MB.entries books') $ \(ME mut _ _ _ _) ->
+    case MB.lookup mut books of
       Nothing -> err' ("missing mut entry: " ++ pShow mut)
       Just _  -> return ()
 

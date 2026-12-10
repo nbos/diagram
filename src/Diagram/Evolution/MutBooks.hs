@@ -4,6 +4,8 @@
 {-# LANGUAGE TupleSections, LambdaCase, BangPatterns #-}
 module Diagram.Evolution.MutBooks (module Diagram.Evolution.MutBooks) where
 
+import Prelude hiding (lookup)
+
 import Control.Monad
 import Control.Lens hiding (both,last1,Index,(:>),index)
 import Control.Monad.State.Strict
@@ -26,89 +28,90 @@ import Diagram.Evolution.MutEntry (MutEntry(..))
 
 import Diagram.Util
 
------------
--- BOOKS --
------------
+---------------
+-- MUT BOOKS --
+---------------
 
 type MutBooksT m = StateT (MutBooks (PrimState m)) m
 data MutBooks s = MutBooks
-  -- mutType ------> dnm ------> dnsLoss --> mut ---> entry
-  { _ixAddLeft  :: !(IntMap (Map Double (Map Mutation MutEntry)))
-  , _ixAddRight :: !(IntMap (Map Double (Map Mutation MutEntry)))
-  , _ixAdd2     :: !(IntMap (Map Double (Map Mutation MutEntry)))
-  , _ixDelLeft  :: !(IntMap (Map Double (Map Mutation MutEntry)))
-  , _ixDelRight :: !(IntMap (Map Double (Map Mutation MutEntry)))
-  , _ixDel2     :: !(IntMap (Map Double (Map Mutation MutEntry)))
-  , _byMut      :: !(Map Mutation MutEntry) -- by mutation
-  , _byAffected :: !(MV.MVector s (Set Mutation)) } -- by each sym in ddns
-makeLenses ''MutBooks
--- TODO: [{IntMap|Map (Int,Int)}/Map Mutation]
+  { _addLeftBooks  :: !Books1
+  , _addRightBooks :: !Books1
+  , _add2Books     :: !Books2
+  , _delLeftBooks  :: !Books1
+  , _delRightBooks :: !Books1
+  , _del2Books     :: !Books2
+  , _byAffected    :: !(MV.MVector s (Set Mutation))}
 
-affectedMuts :: PrimMonad m => MutBooks (PrimState m) -> Sym -> m (Set Mutation)
-affectedMuts mb = MV.read (mb^.byAffected)
+type Books1 = Books IntMap
+type Books2 = Books (Map (Int,Int)) -- TODO?: IntMap `Compose` IntMap
+data Books ix = Books
+  { _byDnm     :: !(Map Int    (ix MutEntry)) -- Map Int bc we need size
+  , _byDnsLoss :: !(Map Double (ix MutEntry))
+  , _bySym     :: !(ix MutEntry) }
+
+makeLenses ''Books
+makeLenses ''MutBooks
+
+empty1 :: Books1
+empty1 = Books M.empty M.empty IM.empty
+
+empty2 :: Books2
+empty2 = Books M.empty M.empty M.empty
+
+---------------
+-- INTERFACE --
+---------------
 
 empty :: PrimMonad m => Int -> m (MutBooks (PrimState m))
-empty m = MutBooks IM.empty IM.empty IM.empty IM.empty IM.empty IM.empty
-                   M.empty <$> MV.replicate m Set.empty
+empty m = MutBooks e1 e1 e2 e1 e1 e2 <$> MV.replicate m Set.empty
+  where e1 = empty1
+        e2 = empty2
+
+entries :: MutBooks s -> [MutEntry]
+entries (MutBooks als ars a2s dls drs d2s _) =
+  entries1 als ++ entries1 ars ++ entries2 a2s
+  ++ entries1 dls ++ entries1 drs ++ entries2 d2s
 
 fromList :: PrimMonad m => Int -> [MutEntry] -> m (MutBooks (PrimState m))
 fromList m es = empty m >>= execStateT (mapM_ insert es)
 
-toList :: MutBooks s -> [MutEntry]
-toList (MutBooks _ _ _ _ _ _ muts _) = M.elems muts
+(!) :: MutBooks s -> Mutation -> MutEntry
+(!) books mut = fromMaybe err' $ lookup mut books
+  where err' = err $ "(!): entry " ++ show mut ++ " not in books."
+infixl 9 !
 
-toMap :: MutBooks s -> Map Mutation MutEntry
-toMap = _byMut
+lookup :: Mutation -> MutBooks s -> Maybe MutEntry
+lookup = \case
+  AddLeft s0  -> lookup1 s0  . _addLeftBooks
+  AddRight s1 -> lookup1 s1 . _addRightBooks
+  Add2 s0 s1  -> lookup2 s0 s1  . _add2Books
+  DelLeft s0  -> lookup1 s0  . _delLeftBooks
+  DelRight s1 -> lookup1 s1 . _delRightBooks
+  Del2 s0 s1  -> lookup2 s0 s1  . _del2Books
 
 -- | Insert an entry in the books
 insert :: PrimMonad m => MutEntry -> MutBooksT m ()
-insert e@(ME mut loss ddns dnm _) = do
-  modify $ mutLens %~ IM.insertWith
-    (\_ -> M.insertWith (\_ -> M.insert mut e) loss singleton0)
-    dnm singleton1
-  byMut %= M.insert mut e
-
+insert e@(ME mut _ ddns _ _) = do
+  modify $ case mut of
+    AddLeft s0  -> addLeftBooks  %~ insert1 s0 e
+    AddRight s1 -> addRightBooks %~ insert1 s1 e
+    Add2 s0 s1  -> add2Books     %~ insert2 s0 s1 e
+    DelLeft s0  -> delLeftBooks  %~ insert1 s0 e
+    DelRight s1 -> delRightBooks %~ insert1 s1 e
+    Del2 s0 s1  -> del2Books     %~ insert2 s0 s1 e
   affected <- use byAffected
   forM_ (IM.keys ddns) $ MV.modify affected $ Set.insert mut
-  where
-    singleton0 = M.singleton mut e
-    singleton1 = M.singleton loss singleton0
-    mutLens = case mut of
-      AddLeft _  -> ixAddLeft
-      AddRight _ -> ixAddRight
-      Add2 _ _   -> ixAdd2
-      DelLeft _  -> ixDelLeft
-      DelRight _ -> ixDelRight
-      Del2 _ _   -> ixDel2
 
 -- | Delete an entry from the books. Assumes an entry in the books is
 -- associated with that mutation.
 delete :: PrimMonad m => Mutation -> MutBooksT m ()
-delete mut = delete_ =<< byMut %%= findDelete mut
-
--- | Delete an entry in the index and affected vector. Doesn't delete
--- from the byMut map.
-delete_ :: PrimMonad m => MutEntry -> MutBooksT m ()
-delete_ (ME mut loss ddns dnm _) = do
-  let f = nothingIf M.null . M.update g loss
-      g = nothingIf M.null . M.delete mut
-  modify $ mutLens %~ IM.update f dnm
-
-  affected <- use byAffected
-  forM_ (IM.keys ddns) $ MV.modify affected $ Set.delete mut
-  where
-    mutLens = case mut of
-      AddLeft _  -> ixAddLeft
-      AddRight _ -> ixAddRight
-      Add2 _ _   -> ixAdd2
-      DelLeft _  -> ixDelLeft
-      DelRight _ -> ixDelRight
-      Del2 _ _   -> ixDel2
-
-findDelete :: (Show k, Ord k) => k -> Map k a -> (a, Map k a)
-findDelete k = first (fromMaybe err')
-               . M.updateLookupWithKey (\_ _ -> Nothing) k
-  where err' = err $ "findDelete: key not in map: " ++ show k
+delete = \case
+  AddLeft s0  -> addLeftBooks  %= delete1 s0
+  AddRight s1 -> addRightBooks %= delete1 s1
+  Add2 s0 s1  -> add2Books     %= delete2 s0 s1
+  DelLeft s0  -> delLeftBooks  %= delete1 s0
+  DelRight s1 -> delRightBooks %= delete1 s1
+  Del2 s0 s1  -> del2Books     %= delete2 s0 s1
 
 -- | Delete the old entry associated with the mutation of the given
 -- entry and insert the new one. Assumes the entry's mutation had an
@@ -116,8 +119,81 @@ findDelete k = first (fromMaybe err')
 update :: PrimMonad m => MutEntry -> MutBooksT m ()
 update e@(ME mut _ _ _ _) = delete mut >> insert e
 
-err :: String -> a
-err = error . ("MutBooks." ++)
+affectedMuts :: PrimMonad m => MutBooks (PrimState m) -> Sym -> m (Set Mutation)
+affectedMuts mb = MV.read (mb^.byAffected)
+
+-----------------
+-- BOILERPLATE --
+-----------------
+
+entries1 :: Books1 -> [MutEntry]
+entries1 = IM.elems . _bySym
+
+entries2 :: Books2 -> [MutEntry]
+entries2 = M.elems . _bySym
+
+lookup1 :: Sym -> Books1 -> Maybe MutEntry
+lookup1 s = IM.lookup s . _bySym
+
+lookup2 :: Sym -> Sym -> Books2 -> Maybe MutEntry
+lookup2 s0 s1 = M.lookup (s0,s1) . _bySym
+
+insert1 :: Sym -> MutEntry -> Books1 -> Books1
+insert1 s e@(ME mut dnsLoss _ dnm _) (Books dnmIx dnsIx symIx) =
+  Books dnmIx' dnsIx' symIx'
+  where
+    singl = IM.singleton s e
+    insrt col _ = IM.insertWith col s e
+    dnmIx' = M.insertWith (insrt dnmCol) dnm     singl dnmIx
+    dnsIx' = M.insertWith (insrt dnsCol) dnsLoss singl dnsIx
+    symIx' = IM.insertWith symCol s e symIx
+
+    err' = err . (("insert: collision inserting entry for " ++ show mut) ++)
+    dnmCol = err' " in dnm-map"
+    dnsCol = err' " in dns-map"
+    symCol = err' " in sym-map"
+
+insert2 :: Sym -> Sym -> MutEntry -> Books2 -> Books2
+insert2 s0 s1 e@(ME mut dnsLoss _ dnm _) (Books dnmIx dnsIx symIx) =
+  Books dnmIx' dnsIx' symIx'
+  where
+    s0s1 = (s0,s1)
+    singl = M.singleton s0s1 e
+    insrt col _ = M.insertWith col s0s1 e
+    dnmIx' = M.insertWith (insrt dnmCol) dnm     singl dnmIx
+    dnsIx' = M.insertWith (insrt dnsCol) dnsLoss singl dnsIx
+    symIx' = M.insertWith symCol s0s1 e symIx
+
+    err' = err . (("insert: collision inserting entry for " ++ show mut) ++)
+    dnmCol = err' " in dnm-map"
+    dnsCol = err' " in dns-map"
+    symCol = err' " in sym-map"
+
+delete1 :: Sym -> Books1 -> Books1
+delete1 s (Books dnmIx dnsIx symIx) = Books dnmIx' dnsIx' symIx'
+  where
+    dnmIx' = M.update (nothingIf IM.null . IM.delete s) dnm dnmIx
+    dnsIx' = M.update (nothingIf IM.null . IM.delete s) dnsLoss dnsIx
+    (ME _ dnsLoss _ dnm _, symIx') = imFindDelete s symIx
+
+delete2 :: Sym -> Sym -> Books2 -> Books2
+delete2 s0 s1 (Books dnmIx dnsIx symIx) = Books dnmIx' dnsIx' symIx'
+  where
+    s0s1 = (s0,s1)
+    dnmIx' = M.update (nothingIf M.null . M.delete s0s1) dnm dnmIx
+    dnsIx' = M.update (nothingIf M.null . M.delete s0s1) dnsLoss dnsIx
+    (ME _ dnsLoss _ dnm _, symIx') = findDelete s0s1 symIx
+
+findDelete :: (Show k, Ord k) => k -> Map k a -> (a, Map k a)
+findDelete k = first (fromMaybe err')
+               . M.updateLookupWithKey (\_ _ -> Nothing) k
+  where err' = err $ "findDelete: key not in map: " ++ show k
+
+imFindDelete :: Int -> IntMap a -> (a, IntMap a)
+imFindDelete k = first (fromMaybe err')
+               . IM.updateLookupWithKey (\_ _ -> Nothing) k
+  where err' = err $ "imFindDelete: key not in map: " ++ show k
+
 
 -- TODO: call with an initial (minVal, minR) pair (choose one
 -- arbitrarily for first mut type, then carry previous best to cut down
@@ -166,3 +242,6 @@ minimumSum getA f byA0 getB g byB0 =
               (minVal', minR') | val < minVal = (val, r)
                                | otherwise = (minVal, minR)
           in go minVal' minR' byA' maxA' byB' maxB
+
+err :: String -> a
+err = error . ("MutBooks." ++)
