@@ -90,26 +90,29 @@ lookup = \case
 -- | Insert an entry in the books
 insert :: PrimMonad m => MutEntry -> MutBooksT m ()
 insert e@(ME mut _ ddns _ _) = do
-  modify $ case mut of
-    AddLeft  s0 -> addLeftBooks  %~ insert1 s0 e
-    AddRight s1 -> addRightBooks %~ insert1 s1 e
-    Add2  s0 s1 -> add2Books     %~ insert2 s0 s1 e
-    DelLeft  s0 -> delLeftBooks  %~ insert1 s0 e
-    DelRight s1 -> delRightBooks %~ insert1 s1 e
-    Del2  s0 s1 -> del2Books     %~ insert2 s0 s1 e
+  case mut of
+    AddLeft  s0 -> addLeftBooks  %= insert1 s0 e
+    AddRight s1 -> addRightBooks %= insert1 s1 e
+    Add2  s0 s1 -> add2Books     %= insert2 s0 s1 e
+    DelLeft  s0 -> delLeftBooks  %= insert1 s0 e
+    DelRight s1 -> delRightBooks %= insert1 s1 e
+    Del2  s0 s1 -> del2Books     %= insert2 s0 s1 e
   affected <- use byAffected
   forM_ (IM.keys ddns) $ MV.modify affected $ Set.insert mut
 
 -- | Delete an entry from the books. Assumes an entry in the books is
 -- associated with that mutation.
 delete :: PrimMonad m => Mutation -> MutBooksT m ()
-delete = \case
-  AddLeft  s0 -> addLeftBooks  %= delete1 s0
-  AddRight s1 -> addRightBooks %= delete1 s1
-  Add2  s0 s1 -> add2Books     %= delete2 s0 s1
-  DelLeft  s0 -> delLeftBooks  %= delete1 s0
-  DelRight s1 -> delRightBooks %= delete1 s1
-  Del2  s0 s1 -> del2Books     %= delete2 s0 s1
+delete mut = do
+  (ME _ _ ddns _ _) <- case mut of
+    AddLeft  s0 -> addLeftBooks  %%= findDelete1 s0
+    AddRight s1 -> addRightBooks %%= findDelete1 s1
+    Add2  s0 s1 -> add2Books     %%= findDelete2 s0 s1
+    DelLeft  s0 -> delLeftBooks  %%= findDelete1 s0
+    DelRight s1 -> delRightBooks %%= findDelete1 s1
+    Del2  s0 s1 -> del2Books     %%= findDelete2 s0 s1
+  affected <- use byAffected
+  forM_ (IM.keys ddns) $ MV.modify affected $ Set.delete mut
 
 -- | Delete the old entry associated with the mutation of the given
 -- entry and insert the new one. Assumes the entry's mutation had an
@@ -188,25 +191,25 @@ insert2 s0 s1 e@(ME mut dnsLoss _ dnm _) (Books dnmIx dnsIx symIx) =
     dnsCol = err' " in dns-map"
     symCol = err' " in sym-map"
 
-delete1 :: Sym -> Books1 -> Books1
-delete1 s (Books dnmIx dnsIx symIx) = Books dnmIx' dnsIx' symIx'
+findDelete1 :: Sym -> Books1 -> (MutEntry, Books1)
+findDelete1 s (Books dnmIx dnsIx symIx) = (e, Books dnmIx' dnsIx' symIx')
   where
     dnmIx' = M.update (nothingIf IM.null . IM.delete s) (Down dnm) dnmIx
     dnsIx' = M.update (nothingIf IM.null . IM.delete s) dnsLoss dnsIx
-    (ME _ dnsLoss _ dnm _, symIx') = imFindDelete s symIx
+    (e@(ME _ dnsLoss _ dnm _), symIx') = imFindDelete s symIx
 
 imFindDelete :: Int -> IntMap a -> (a, IntMap a)
 imFindDelete k = first (fromMaybe err')
                . IM.updateLookupWithKey (\_ _ -> Nothing) k
   where err' = err $ "imFindDelete: key not in map: " ++ show k
 
-delete2 :: Sym -> Sym -> Books2 -> Books2
-delete2 s0 s1 (Books dnmIx dnsIx symIx) = Books dnmIx' dnsIx' symIx'
+findDelete2 :: Sym -> Sym -> Books2 -> (MutEntry, Books2)
+findDelete2 s0 s1 (Books dnmIx dnsIx symIx) = (e, Books dnmIx' dnsIx' symIx')
   where
     s0s1 = (s0,s1)
     dnmIx' = M.update (nothingIf M.null . M.delete s0s1) (Down dnm) dnmIx
     dnsIx' = M.update (nothingIf M.null . M.delete s0s1) dnsLoss dnsIx
-    (ME _ dnsLoss _ dnm _, symIx') = findDelete s0s1 symIx
+    (e@(ME _ dnsLoss _ dnm _), symIx') = findDelete s0s1 symIx
 
 findDelete :: (Show k, Ord k) => k -> Map k a -> (a, Map k a)
 findDelete k = first (fromMaybe err')

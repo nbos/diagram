@@ -217,24 +217,22 @@ pushMut me@(ME mut _ mutDdns mutDnm _) = do
   --
 
   -- MAKE ENTRY UPDATES
-  let mkMEU_01 nIl dc = MEU nIl dc CIs.empty
-      mutEntryUpdates_01 = M.mergeWithKey (const $ Just .: mkMEU_01)
-                           (MEU.fromDCounts <$>) (MEU.fromDCor <$>)
-                           n'IlsByAffected dCor
+  let mkMEU_ nIl dc = MEU nIl dc CIs.empty
+      mutEntryUpdates_ = M.mergeWithKey (const $ Just .: mkMEU_)
+                         (MEU.fromDCounts <$>) (MEU.fromDCor <$>)
+                         n'IlsByAffected dCor
   allCIs <- use jointCIs
   let getCIs = mfoldTree . M.elems . M.restrictKeys allCIs
 
       mutEntryUpdates = M.mergeWithKey
         (\_ (MEU nIl dcor _) dcis -> Just $ MEU nIl dcor dcis)
         id (fmap MEU.fromDCIs)
-        mutEntryUpdates_01 (fmap getCIs movedJointss)
+        mutEntryUpdates_ (fmap getCIs movedJointss)
 
-  -- (debug)
   CIs _newTypJT ndns _ _ <- use typeCIs
   -- str <- use doubly >>= D.toList
   let n'Of s = maybe n (n-) $ IM.lookup s ndns
         where n = ns U.! s
-  --
 
   -- APPLY ENTRY UPDATES
   let mutEntryUpdatesCount = M.size mutEntryUpdates
@@ -246,7 +244,7 @@ pushMut me@(ME mut _ mutDdns mutDnm _) = do
       -- . ME.validate newTypJT str n'Of
 
   zoom mutBooks $ forM_ (M.toList mutEntryUpdates) $ \(mu,meu) ->
-    gets (MB.! mu) >>= flip update meu
+    gets (MB.lookup mu) >>= flip whenJust (flip update meu)
 
   -- INSERT NEWLY ENABLED ENTRIES
   let ime@(ME imut _ _ _ _) = ME.recip me

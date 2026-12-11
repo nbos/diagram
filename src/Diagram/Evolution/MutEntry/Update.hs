@@ -196,7 +196,7 @@ apply oldTS prevMutType newTS n'Of dly me meu = do
     ddnsIls = IM.mergeWithKey (\_ ddn d -> Just (ddn, ddn + d))
               (const IM.empty) ((0,) <$>) oldDdns dddns
     newDdns = IM.mergeWithKey (\_ (_, ddn') _ -> nothingIf (==0) ddn')
-               (snd <$>) id ddnsIls oldDdns -- left-biased union
+              (snd <$>) id ddnsIls oldDdns -- left-biased union
 
   -- traceM $ pShow ("dCIs_ns",dCIs_ns)
   -- traceM $ pShow ("dCor",dCor)
