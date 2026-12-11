@@ -168,7 +168,7 @@ dabs (a, b) = [ b
               , -a - b + 1 ]
 
 vm's :: (Int, Int) -> [Int]
-vm's (a,b) = ((a*b)*) <$> dabs (a,b)
+vm's (a,b) = ((a*b)+) <$> dabs (a,b)
 
 -- | Changes at every nm change. Call once per mut entry per step, in
 -- reverse order of dnm.
