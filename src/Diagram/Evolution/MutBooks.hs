@@ -30,6 +30,7 @@ import Diagram.Evolution.Mutation (Mutation(..))
 import Diagram.Evolution.MutEntry (MutEntry(..))
 
 import Diagram.Util
+import qualified Diagram.Evolution.Information as Info
 
 ---------------
 -- MUT BOOKS --
@@ -45,21 +46,15 @@ data MutBooks s = MutBooks
   , _del2Books     :: !Books2
   , _byAffected    :: !(MV.MVector s (Set Mutation))}
 
-type Books1 = Books IntMap
-type Books2 = Books (Map (Int,Int)) -- TODO?: IntMap `Compose` IntMap
-data Books ix = Books
+type Books1 = Books_ IntMap
+type Books2 = Books_ (Map (Int,Int)) -- TODO?: IntMap `Compose` IntMap
+data Books_ ix = Books
   { _byDnm     :: !(Map (Down Int) (ix MutEntry)) -- max dnm will min loss
   , _byDnsLoss :: !(Map Double     (ix MutEntry)) -- min loss is min loss
   , _bySym     :: !(ix MutEntry) }
 
-makeLenses ''Books
+makeLenses ''Books_
 makeLenses ''MutBooks
-
-empty1 :: Books1
-empty1 = Books M.empty M.empty IM.empty
-
-empty2 :: Books2
-empty2 = Books M.empty M.empty M.empty
 
 ---------------
 -- INTERFACE --
@@ -125,14 +120,30 @@ update e@(ME mut _ _ _ _) = delete mut >> insert e
 affectedMuts :: PrimMonad m => MutBooks (PrimState m) -> Sym -> m (Set Mutation)
 affectedMuts mb = MV.read (mb^.byAffected)
 
-findMinLoss :: MutBooks s -> (Double, MutEntry)
-findMinLoss = undefined
+findMinLoss :: Int -> Int -> Int -> (Int, Int) -> MutBooks s -> (Double, MutEntry)
+findMinLoss m bigN nm ab books = L.minimumOn fst $ catMaybes $
+                                 zipWith (fmap . first . (+)) dimMutLosses $
+                                 zipWith ($) findMinLosses dnmLossFns
   where
-    -- f = minimumSum
+    MutBooks als ars a2s dls drs d2s _ = books
+    dimMutLosses = Info.dimMutLosses m bigN nm ab -- dimLoss
+    dnmLossFns = Info.dnmMutLoss m bigN nm <$> Info.vm's ab
+    findMinLosses = [ flip findMinLoss1 als -- == dnmLoss + dnsLoss
+                    , flip findMinLoss1 ars -- "
+                    , flip findMinLoss2 a2s -- "
+                    , flip findMinLoss1 dls -- "
+                    , flip findMinLoss1 drs -- "
+                    , flip findMinLoss2 d2s ] -- "
 
 -----------------
 -- BOILERPLATE --
 -----------------
+
+empty1 :: Books1
+empty1 = Books M.empty M.empty IM.empty
+
+empty2 :: Books2
+empty2 = Books M.empty M.empty M.empty
 
 entries1 :: Books1 -> [MutEntry]
 entries1 = IM.elems . _bySym
@@ -184,6 +195,11 @@ delete1 s (Books dnmIx dnsIx symIx) = Books dnmIx' dnsIx' symIx'
     dnsIx' = M.update (nothingIf IM.null . IM.delete s) dnsLoss dnsIx
     (ME _ dnsLoss _ dnm _, symIx') = imFindDelete s symIx
 
+imFindDelete :: Int -> IntMap a -> (a, IntMap a)
+imFindDelete k = first (fromMaybe err')
+               . IM.updateLookupWithKey (\_ _ -> Nothing) k
+  where err' = err $ "imFindDelete: key not in map: " ++ show k
+
 delete2 :: Sym -> Sym -> Books2 -> Books2
 delete2 s0 s1 (Books dnmIx dnsIx symIx) = Books dnmIx' dnsIx' symIx'
   where
@@ -197,10 +213,21 @@ findDelete k = first (fromMaybe err')
                . M.updateLookupWithKey (\_ _ -> Nothing) k
   where err' = err $ "findDelete: key not in map: " ++ show k
 
-imFindDelete :: Int -> IntMap a -> (a, IntMap a)
-imFindDelete k = first (fromMaybe err')
-               . IM.updateLookupWithKey (\_ _ -> Nothing) k
-  where err' = err $ "imFindDelete: key not in map: " ++ show k
+-- | Given dnmLoss function
+findMinLoss1 :: (Int -> Double) -> Books1 -> Maybe (Double, MutEntry)
+findMinLoss1 = findMinLoss_ IM.elems
+
+-- | Given dnmLoss function
+findMinLoss2 :: (Int -> Double) -> Books2 -> Maybe (Double, MutEntry)
+findMinLoss2 = findMinLoss_ M.elems
+
+findMinLoss_ :: (ix MutEntry -> [MutEntry]) -> (Int -> Double) ->
+                Books_ ix -> Maybe (Double, MutEntry)
+findMinLoss_ elems dnmLoss (Books dnmIx dnsIx _)
+  | M.null dnmIx = Nothing
+  | otherwise = Just $ minimumSum elems
+      (\(ME _ _ _ dnm _) -> Down dnm)    (dnmLoss . getDown) dnmIx
+      (\(ME _ dnsLoss _ _ _) -> dnsLoss) id                  dnsIx
 
 ----------
 -- MISC --

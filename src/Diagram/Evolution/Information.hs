@@ -174,7 +174,7 @@ vm's (a,b) = ((a*b)*) <$> dabs (a,b)
 -- reverse order of dnm.
 dnmMutLoss :: Int -> Int -> Int -> Int -> Int -> Double
 dnmMutLoss m bigN nm vm' dnm = logFact (bigN + m - 1 - nm + vm' - dnm)
-                            -- log ((N - nm' + m + vm' - 1)!)
+                               -- log ((N - nm' + m + vm' - 1)!)
 
 -- | Constant for ddns. Call once per mut entry initialization. Maintain
 -- value when ddns's change.

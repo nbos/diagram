@@ -150,7 +150,7 @@ hillClimb = do
           minimalStates %= M.adjust (second (+1)) dInfo -- +1 visits
           return ()
 
-        Nothing -> (use run >>= Run.bestMut >>=) $
+        Nothing -> (run `uses` Run.bestMut >>=) $
           \(ddInfo, me@(ME mut _ _ _ _)) -> if ddInfo <= 0
           then do -- step case
             liftIO $ putStr $ "" ++ gray ++ h ++ reset ++ " "

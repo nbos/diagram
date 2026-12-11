@@ -127,14 +127,12 @@ getSymCountIntervals = do
 -- EVAL MUTS (READONLY) --
 --------------------------
 
-bestMut :: (PrimMonad m, MonadIO m) =>
-           EvolutionState (PrimState m) -> m (Double, MutEntry)
-bestMut st = do
-  e <- (S.next (streamLosses st) >>=) $ \case
-    Left () -> err "step: empty books"
-    Right (lme0,mes) -> flip3 S.fold_ lme0 snd mes $ \lme lme' ->
-      if fst lme' < fst lme then lme' else lme
-  return $ toFst (ddInformation st) e
+bestMut :: EvolutionState s -> (Double, MutEntry)
+bestMut = MB.findMinLoss <$> numSymbols -- m
+                         <*> view stringLen -- N
+                         <*> view jointCount -- nm
+                         <*> dims -- ab
+                         <*> view mutBooks -- books
 
 ddInformation :: EvolutionState s -> MutEntry -> Double
 ddInformation st@(RS bigN _ _ _ _ tst memCIs nm _) (ME mut _ ddns dnm _) =
@@ -155,26 +153,6 @@ getMutCountIntervals (RS _ _ ns _ _ _ (CIs _ ndns _ _) _ _) ddns =
       where n = ns U.! s
             n' = n - ndn
             n'' = n' + ddn
-
--- | Enumerate all available mutations with their loss. Unsorted.
-streamLosses :: forall m. MonadIO m => EvolutionState (PrimState m) ->
-                Stream (Of (Double, MutEntry)) m ()
-streamLosses (RS bigN _ _ _ _ tst memCIs nm books) =
-  withPB booksSize "Evaluating losses" $
-  S.map (toFst lossFn) entries
-  where
-    m = TS.numSymbols tst
-    jt = memCIs^.CIs.jointType
-    allMuts = MB.entries books
-    booksSize = length allMuts -- O(n)
-
-    szs = JT.dims jt
-    lossFn :: MutEntry -> Double
-    lossFn = ME.eval m bigN nm szs -- FIXME: replace w/ Books.min --
-
-    -- TODO: optimize only walking through necessary start of maps
-    entries :: Stream (Of MutEntry) m ()
-    entries = S.each allMuts
 
 ---------------
 -- APPLY MUT --
