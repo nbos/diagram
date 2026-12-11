@@ -246,7 +246,8 @@ minimumSum elems getA f byA0 getB g byB0 =
       (maxB, eA) = L.minimumOn fst $ toFst getB <$> elems esA
       valA = f minA + g maxB
       (byB, _, _) = M.splitLookup maxB byB0
-
+  in if M.null byB then (valA, eA) else
+    let
       ((minB, esB), byB') = M.deleteFindMin byB -- pop B
       (maxA, eB) = L.minimumOn fst $ toFst getA <$> elems esB
       valB = f maxA + g minB
