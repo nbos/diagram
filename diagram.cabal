@@ -69,6 +69,7 @@ executable diagram
                       Diagram.Search
                       Diagram.Doubly
                       Diagram.Dynamic
+                      Diagram.Welford
                       Diagram.Progress
                       Diagram.Primitive
                       Diagram.Streaming
