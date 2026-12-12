@@ -1,17 +1,9 @@
 module Diagram.Evolution.Information (module Diagram.Evolution.Information) where
 
 import Data.Tuple.Extra (both)
-import Diagram.Information (iLogFactorial)
-import Diagram.Evolution.Mutation
+import Diagram.Information (logFact, ilog)
+import Diagram.Evolution.Mutation (Mutation(..))
 import Diagram.Util
-
--- | log(x!)
-logFact :: Int -> Double
-logFact = iLogFactorial
-
--- | Natural logarithm of an integer
-ilog :: Int -> Double
-ilog = log . fromIntegral
 
 ----------------------
 -- INTRO INFO DELTA --

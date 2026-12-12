@@ -143,7 +143,7 @@ hillClimb = do
                     Right a'   -> followStates a'
               return $ followStates jt'
 
-          liftIO $ putStr $ endHash ++ "]. Loss was "
+          liftIO $ putStr $ endHash ++ "]. Delta was "
           liftIO $ putStrLn $ pShow dInfo ++ "."
           liftIO $ putStrLn "" -- end space
 
@@ -166,7 +166,7 @@ hillClimb = do
             go
 
           else do -- end/reset case
-            liftIO $ putStr $ "Minimal type achieved [" ++ h ++ "]. Loss is "
+            liftIO $ putStr $ "Minimal type achieved [" ++ h ++ "]. Delta is "
             dInfo <- run `uses` Run.getIntroInfo
             liftIO $ putStrLn $ pShow dInfo ++ "."
 

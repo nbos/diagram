@@ -47,7 +47,7 @@ import Diagram.ConstrIntervals (CIs(CIs))
 import qualified Diagram.ConstrIntervals as CIs
 import qualified Diagram.Doubly as D
 
-import Diagram.Evolution.Information (logFact)
+import Diagram.Information (logFact)
 import qualified Diagram.Evolution.Information as Info
 import Diagram.Evolution.Mutation (Mutation(..), MutType(..))
 import qualified Diagram.Evolution.Mutation as Mut
