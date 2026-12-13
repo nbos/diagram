@@ -69,7 +69,7 @@ import Diagram.Util
 
 type EvolutionT m = StateT (EvolutionState (PrimState m)) m
 -- | Evolution state of a JointType in a given string
-data EvolutionState s = RS
+data EvolutionState s = ES
   -- string state (static)
   { _stringLen :: !Int -- N, bigN
   , _doubly    :: !(Doubly s) -- dly :: underlying string :: [N]Sym
@@ -135,7 +135,7 @@ bestMut = MB.findMinLoss <$> numSymbols -- m
                          <*> view mutBooks -- books
 
 ddInformation :: EvolutionState s -> MutEntry -> Double
-ddInformation st@(RS bigN _ _ _ _ tst memCIs nm _) (ME mut _ ddns dnm _) =
+ddInformation st@(ES bigN _ _ _ _ tst memCIs nm _) (ME mut _ ddns dnm _) =
   let m = TS.numSymbols tst
       ils = getMutCountIntervals st ddns
       jt = memCIs^.CIs.jointType
@@ -144,7 +144,7 @@ ddInformation st@(RS bigN _ _ _ _ tst memCIs nm _) (ME mut _ ddns dnm _) =
 -- | Return the updated count-intervals of symbols whose counts are
 -- affected by a mut, given the delta-delta-symbol-counts of the mut
 getMutCountIntervals :: EvolutionState s -> IntMap Int -> [(Count,Count)]
-getMutCountIntervals (RS _ _ ns _ _ _ (CIs _ ndns _ _) _ _) ddns =
+getMutCountIntervals (ES _ _ ns _ _ _ (CIs _ ndns _ _) _ _) ddns =
   IM.elems $ IM.mergeWithKey (Just .:. f)
   (const IM.empty) (IM.mapWithKey $ flip f 0)
   ndns ddns
@@ -409,7 +409,7 @@ init_ m bigN dly ns allCIs (jt, memJointCIs) = do
         cisByMut corByMut
 
   books <- MB.fromList m $ M.elems es
-  return $ RS { _stringLen  = bigN
+  return $ ES { _stringLen  = bigN
                     , _doubly     = dly
                     , _symCounts  = ns
                     , _jointCIs   = allCIs
@@ -466,9 +466,9 @@ fromListWithM f = foldM g M.empty
 -----------
 
 validate :: (PrimMonad m, MonadIO m) => EvolutionState (PrimState m) -> m ()
-validate (RS bigN dly ns allCIs _ tst memCIs nm books) = do
+validate (ES bigN dly ns allCIs _ tst memCIs nm books) = do
   st' <- init m bigN dly ns allCIs jt
-  let RS _ _ _ _ _ tst' memCIs' nm' books' = st'
+  let ES _ _ _ _ _ tst' memCIs' nm' books' = st'
 
   unless (nm == nm') $
     err'' "joint counts (total)" (nm, nm')

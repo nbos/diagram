@@ -87,7 +87,7 @@ main = do
 
   (allCIs, (dly, ns)) <-
     CIs.fromStream $ -- allCIs
-    S.zip (S.enumFrom 0) $ -- zip [0..]
+    S.zip (S.enumFrom 0) $ -- zip [0,1,2..]
     D.fromStream @_ @U.MVector bigN $ S.copy $ -- dly
     S.map fromEnum $ -- i8 -> i64
     fmap fst $ -- discard ()

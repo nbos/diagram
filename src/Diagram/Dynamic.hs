@@ -17,10 +17,10 @@ data Dynamic s v a = Dynamic {
   dynVector :: !(v s a)
 }
 
-type BoxedVec     m = Dynamic m Boxed.MVector
-type UnboxedVec   m = Dynamic m Unboxed.MVector
-type StorableVec  m = Dynamic m Storable.MVector
-type PrimitiveVec m = Dynamic m Primitive.MVector
+type Boxed     m = Dynamic m Boxed.MVector
+type Unboxed   m = Dynamic m Unboxed.MVector
+type Storable  m = Dynamic m Storable.MVector
+type Primitive m = Dynamic m Primitive.MVector
 
 -- | Create an empty vector with the given number of pre-allocated
 -- elements.
