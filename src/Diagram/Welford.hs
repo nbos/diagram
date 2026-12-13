@@ -56,6 +56,16 @@ quantile p w | sd == 0 = mu
   where mu = w^.mean
         sd = stddev w
 
+-- | Mean of the given Gaussian truncated on the right by a given
+-- value. Equals the expected value conditioned on it being LT the given
+-- value.
+rightTruncatedMean :: Double -> Welford -> Double
+rightTruncatedMean b w | sd == 0 = mu
+                       | otherwise = mu - sd * invMills beta
+  where mu = w^.mean
+        sd = stddev w
+        beta = (b - mu) / sd
+
 -------------------------------
 -- STANDARD NORMAL FUNCTIONS --
 -------------------------------
@@ -71,3 +81,9 @@ bigPhi z = 0.5 * Spec.erfc (-z / sqrt 2)
 -- | Inverse of the standard normal CDF (probit)
 invBigPhi :: Double -> Double
 invBigPhi p = -sqrt 2 * Spec.invErfc (2 * p)
+
+-- | Equals `phi(z) / bigPhi(z)`, inverse Mills ratio
+invMills :: Double -> Double
+invMills z | z < -30 = t + 1/t - 2/t^(3 :: Int) + 10/t^(5 :: Int)
+           | otherwise = phi z / bigPhi z
+  where t = negate z
