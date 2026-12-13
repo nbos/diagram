@@ -1,4 +1,5 @@
 {-# LANGUAGE TemplateHaskell #-}
+
 module Diagram.Welford (module Diagram.Welford) where
 
 import Control.Lens
@@ -11,6 +12,8 @@ data Welford = W
   deriving (Show, Eq, Ord)
 makeLenses ''Welford
 
+-- CONSTRUCTION --
+
 singleton :: Double -> Welford
 singleton x = W 1 x 0.0
 
@@ -21,14 +24,50 @@ push x (W n mu m2) = W n' mu' m2'
         mu' = mu + d/fromIntegral n'
         m2' = m2 + d*(x - mu')
 
+-- PARAMS --
+
 -- | Using sample ("unbiased") variance for this---and the whole module
 variance :: Welford -> Double
-variance (W n _ m2) = m2 / fromIntegral (n - 1)
+variance (W n _ m2) | n <= 1 = 0
+                    | otherwise = m2 / fromIntegral (n - 1)
+
+-- | Sample standard deviation
+stddev :: Welford -> Double
+stddev = sqrt . variance
+
+-- FUNCTIONS --
+
+pdf :: Double -> Welford -> Double
+pdf x w | sd == 0 = if x == mu then infinity else 0
+        | otherwise = phi ((x - mu) / sd) / sd
+  where mu = w^.mean
+        sd = stddev w
+        infinity = 1/0
 
 cdf :: Double -> Welford -> Double
-cdf x (W n mu m2) = 0.5 * (1 + Spec.erf ((x - mu) / sqrt (2*var)))
-  where var = m2 / fromIntegral (n - 1)
+cdf x w | sd == 0 = if x < mu then 0 else 1
+        | otherwise = bigPhi ((x - mu) / sd)
+  where mu = w^.mean
+        sd = stddev w
 
 quantile :: Double -> Welford -> Double
-quantile p (W n mu m2) = mu + sqrt (2*var) * Spec.invErf (2*p - 1)
-  where var = m2 / fromIntegral (n - 1)
+quantile p w | sd == 0 = mu
+             | otherwise = mu + sd * invBigPhi p
+  where mu = w^.mean
+        sd = stddev w
+
+-------------------------------
+-- STANDARD NORMAL FUNCTIONS --
+-------------------------------
+
+-- | Standard normal PDF
+phi :: Double -> Double
+phi z = exp (-0.5 * z * z) / sqrt (2 * pi)
+
+-- | Standard normal CDF
+bigPhi :: Double -> Double
+bigPhi z = 0.5 * Spec.erfc (-z / sqrt 2)
+
+-- | Inverse of the standard normal CDF (probit)
+invBigPhi :: Double -> Double
+invBigPhi p = -sqrt 2 * Spec.invErfc (2 * p)

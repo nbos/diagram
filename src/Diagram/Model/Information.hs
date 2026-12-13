@@ -2,7 +2,6 @@
 module Diagram.Model.Information (module Diagram.Model.Information) where
 
 import Diagram.Information
-
 import Diagram.Util
 
 ------------------
