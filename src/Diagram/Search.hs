@@ -54,7 +54,7 @@ data SearchState s = SearchState
   , _visitedStates :: !(HashMap JointType (Either Double JointType))
   , _minimalStates :: !(Map Double (JointType, Count))
   , _run           :: !(EvolutionState s) -- runState was taken
-  , _jointsIndex   :: !(Joints2S CIs) } -- two-way sized index for gen
+  , _jointsIndex   :: !(Joints2S CIs) } -- two-way sized index for rand gen
 makeLenses ''SearchState
 
 -- GETTERS --
@@ -75,11 +75,10 @@ hillClimbN :: (PrimMonad m, MonadIO m) => Int -> Int -> Int ->
               RandT StdGen m (Double, JointType)
 hillClimbN num m bigN dly ns allCIs = init m bigN dly ns allCIs
                                       >>= evalStateT go
-  where go = do
-          hillClimb
-          i <- use initsCount
-          if i < num then reinit >> go else
-            minimalStates `uses` (fmap fst . M.findMin)
+  where go = do hillClimb
+                i <- use initsCount
+                if i < num then reinit >> go else
+                  minimalStates `uses` (fmap fst . M.findMin)
 
 -- | Initialize given the right parameters
 init :: (PrimMonad m, MonadIO m) => Int -> Int -> Doubly (PrimState m) ->
@@ -104,8 +103,8 @@ newRun (SearchState _ _ _ rst jtx) = do
   (jt, jtCIs) <- JT.genRandom jtx
   liftIO $ printGen m jt
   lift $ Run.init_ m bigN dly ns allCIs (jt, jtCIs)
-  where
-    m = Run.numSymbols rst
+  where -- TODO: define a Run.reinit function
+    m      = Run.numSymbols rst
     bigN   = rst^.Run.stringLen
     dly    = rst^.Run.doubly
     ns     = rst^.Run.symCounts
@@ -131,7 +130,8 @@ hillClimb = do
       let h = shortHashStr jt
       (visitedStates `uses` HM.lookup jt >>=) $ \case
 
-        Just next -> do -- collision case
+        -- collision case
+        Just next -> do
           liftIO $ putStr $ "" ++ yellow ++ h ++ reset ++ " "
           liftIO $ putStr $ "State already visited, ends at ["
           (endHash, dInfo) <- case next of
@@ -150,8 +150,10 @@ hillClimb = do
           minimalStates %= M.adjust (second (+1)) dInfo -- +1 visits
           return ()
 
-        Nothing -> (run `uses` Run.bestMut >>=) $
+        -- new state
+        Nothing -> (run `uses` Run.bestMut >>=) $ -- FIND MIN MUT --
           \(ddInfo, me@(ME mut _ _ _ _)) -> if ddInfo <= 0
+
           then do -- step case
             liftIO $ putStr $ "" ++ gray ++ h ++ reset ++ " "
             liftIO $ putStr $ printf "%-22s" (pShowMut mut)
@@ -159,7 +161,8 @@ hillClimb = do
             mutJts <- flip TS.jointsOfMut mut =<< use (run.Run.typeState)
             let maxMutJts = sortJointsDesc mutJts
             liftIO $ putStrLn $ showSomeJoints 60 maxMutJts
-            zoom run (Run.pushMut me)
+
+            zoom run (Run.pushMut me) -- PUSH MUT --
 
             jt' <- run `uses` Run.jointType
             visitedStates %= HM.insert jt (Right jt')
