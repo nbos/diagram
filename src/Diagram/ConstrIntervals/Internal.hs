@@ -10,7 +10,6 @@ import GHC.Show
 import Control.Monad hiding (join)
 import Control.Lens hiding (Index,(:>))
 
-import Data.Maybe
 import qualified Data.List as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
@@ -41,7 +40,7 @@ import Diagram.Util
 -- its super-interval).
 data CIs = CIs
   { _jointType :: !JointType      -- :: (u0, u1)
-  , _symCounts :: !(IntMap Count) -- :: s  --> n
+  , _symCounts :: !Counts -- :: s  --> n
   , _byHead    :: !(IntMap CI)    -- :: hd --> (hd, shd, len, tl, stl)
   , _byTail    :: !(IntMap CI) }  -- :: tl --> (hd, shd, len, tl, stl)
   deriving(Eq) -- TODO: joint count?
@@ -66,8 +65,8 @@ toList = IM.elems . _byHead
 
 -- | Count the number of constructions
 jointCount :: CIs -> Int
-jointCount (CIs _ ns _ _) | odd sum_ns = error ""
-                          | otherwise = sum_ns `div` 2
+jointCount (CIs _ (Counts ns) _ _) | odd sum_ns = error ""
+                                   | otherwise = sum_ns `div` 2
   where sum_ns = sum ns
 
 ------------------
@@ -76,14 +75,14 @@ jointCount (CIs _ ns _ _) | odd sum_ns = error ""
 
 -- | Empty set of construction intervals
 empty :: CIs
-empty = CIs JT.bot e e e
+empty = CIs JT.bot mempty e e
   where e = IM.empty
 
 -- | A singleton set containing a singleton interval
 singleton :: (Index,Sym) -> (Index,Sym) -> CIs
 singleton is0@(i0,s0) is1@(i1,s1) = CIs jt ns bhd btl
   where jt = JT.singleton s0 s1
-        ns = IM.fromList [(s0,1),(s1,1)]
+        ns = Counts $ IM.fromList [(s0,1),(s1,1)]
         ci = CI.singleton is0 is1
         bhd = IM.singleton i0 ci
         btl = IM.singleton i1 ci
@@ -111,7 +110,9 @@ fromStream_0 is0@(i0,s0) ss !m = (S.next ss >>=) $ \case
     | s0 /= s1 -> fromStream_0 (i1,s1) ss' $
       let ci = CI i0 s0 2 i1 s1
       in flip3 M.insertWith (s0,s1) (singleton is0 is1) m $ \_ ->
-        (symCounts %~ IM.insertWith (+) s0 1 . IM.insertWith (+) s1 1)
+        (symCounts %~
+          Counts . IM.insertWith (+) s0 1
+          . IM.insertWith (+) s1 1 . fromCounts)
         . (byHead %~ IM.insertWithKey err' i0 ci)
         . (byTail %~ IM.insertWithKey err' i1 ci)
 
@@ -124,7 +125,7 @@ fromStream_0 is0@(i0,s0) ss !m = (S.next ss >>=) $ \case
             ci = CI i0 s0 len itl s0
 
         fromStream_0 (itl,s0) ss'' $ m & at (s0,s0) . non empty' %~
-          (symCounts %~ IM.insertWith (+) s0 constrlen)
+          (symCounts %~ Counts . IM.insertWith (+) s0 constrlen . fromCounts)
           . (byHead %~ IM.insertWithKey err' i0 ci)
           . (byTail %~ IM.insertWithKey err' itl ci)
 
@@ -136,9 +137,10 @@ fromStream_0 is0@(i0,s0) ss !m = (S.next ss >>=) $ \case
 -- be messed up if the CI is not member of the of set. Doesn't modify
 -- the joint type.
 deleteExisting :: PrimMonad m => Doubly (PrimState m) -> CI -> CIs -> m CIs
-deleteExisting _ (CI hd shd 2 tl stl) (CIs jt ns bhd btl) = pure $
+deleteExisting _ (CI hd shd 2 tl stl) (CIs jt (Counts ns) bhd btl) = pure $
   CIs{ _jointType = jt
-     , _symCounts = IM.update (nothingIf (== 0) . (+(-1))) shd $
+     , _symCounts = Counts $
+                    IM.update (nothingIf (== 0) . (+(-1))) shd $
                     IM.update (nothingIf (== 0) . (+(-1))) stl ns
      , _byHead = IM.delete hd bhd
      , _byTail = IM.delete tl btl }
@@ -146,8 +148,7 @@ deleteExisting _ (CI hd shd 2 tl stl) (CIs jt ns bhd btl) = pure $
 deleteExisting dly ci@(CI hd _ _ tl _) (CIs jt ns bhd btl) = do
   ndns <- CI.symCounts dly ci
   return $ CIs{ _jointType = jt
-              , _symCounts = flip2 IM.differenceWith ns ndns $
-                             nothingIf (== 0) .: (-)
+              , _symCounts = ns ~~ ndns
               , _byHead = IM.delete hd bhd
               , _byTail = IM.delete tl btl }
 
@@ -156,9 +157,10 @@ deleteExisting dly ci@(CI hd _ _ tl _) (CIs jt ns bhd btl) = do
 -- set. Invariants break if the condition doesn't hold. Doesn't modify
 -- the joint type.
 insertDisjoint :: PrimMonad m => Doubly (PrimState m) -> CI -> CIs -> m CIs
-insertDisjoint _ ci@(CI hd shd 2 tl stl) (CIs jt ns bhd btl) = pure $
+insertDisjoint _ ci@(CI hd shd 2 tl stl) (CIs jt (Counts ns) bhd btl) = pure $
   CIs{ _jointType = jt
-     , _symCounts = IM.insertWith (+) shd 1 $
+     , _symCounts = Counts $
+                    IM.insertWith (+) shd 1 $
                     IM.insertWith (+) stl 1 ns
      , _byHead = IM.insert hd ci bhd
      , _byTail = IM.insert tl ci btl }
@@ -166,7 +168,7 @@ insertDisjoint _ ci@(CI hd shd 2 tl stl) (CIs jt ns bhd btl) = pure $
 insertDisjoint dly ci@(CI hd _ _ tl _) (CIs jt ns bhd btl) = do
   dns <- CI.symCounts dly ci
   return $ CIs{ _jointType = jt
-              , _symCounts = IM.unionWith (+) dns ns
+              , _symCounts = ns <> dns
               , _byHead = IM.insert hd ci bhd
               , _byTail = IM.insert tl ci btl }
 
@@ -180,7 +182,7 @@ err = error . ("ConstrIntervals." ++)
 -- PURE --
 -- | Pure version of checkIntegrityM, doesn't check against a string.
 checkIntegrity :: CIs -> a -> a
-checkIntegrity cis@(CIs _ ns bhd btl)
+checkIntegrity cis@(CIs _ (Counts ns) bhd btl)
   | odd (sum ns) = err' $ "sum of counts is odd: " ++ show ns
   | bhdCIs /= btlCIs =
       err' $ "byHead and byTail don't contain the same CI's: " ++ show (bhd,btl)
@@ -219,12 +221,12 @@ checkIntegrityM dly cis = checkIntervalsIntegrity dly cis
 -- | Don't check against type, so this can be used before/after manual
 -- editing of the interval set before/after updating the type
 checkIntervalsIntegrity :: PrimMonad m => Doubly (PrimState m) -> CIs -> m ()
-checkIntervalsIntegrity dly (CIs _ ns bhd btl)
+checkIntervalsIntegrity dly (CIs _ (Counts ns) bhd btl)
   | odd (sum ns) = err' $ "sum of counts is odd: " ++ show ns
   | bhdCIs /= btlCIs =
       err' $ "byHead and byTail don't contain the same CI's: " ++ show (bhd,btl)
   | otherwise = do
-      ns_verif <- IM.unionsWith (+) <$> mapM (CI.symCounts dly) cisL
+      Counts ns_verif <- mconcat <$> mapM (CI.symCounts dly) cisL
       when (ns /= ns_verif) $
         err' $ "sym counts don't match extension's (got, verif): "
         ++ pShow ( IM.mergeWithKey (\_ a b -> if a == b then Nothing else
@@ -250,14 +252,13 @@ checkJointsAgainstType dly (CIs jt _ bhd _) = do
 -- BOOLEAN --
 -- | Errorless version of @checkIntegrity@
 valid :: PrimMonad m => Doubly (PrimState m) -> CIs -> m Bool
-valid dly (CIs jt ns bhd btl) = do
+valid dly (CIs jt (Counts ns) bhd btl) = do
   (s0s, s1s) <- unzip . concat <$> mapM (CI.jointExtension dly) cisL
   let jt_verif = JT.fromLists s0s s1s
-  ns_verif <- unions <$> mapM (CI.symCounts dly) cisL
+  Counts ns_verif <- mconcat <$> mapM (CI.symCounts dly) cisL
   return $ even (sum ns)
     && bhdCIs == btlCIs && jt == jt_verif && ns == ns_verif
   where
     bhdCIs = L.sort $ IM.elems bhd
     btlCIs = L.sort $ IM.elems btl
     cisL = bhdCIs
-    unions = fromMaybe IM.empty . foldTree (IM.unionWith (+))

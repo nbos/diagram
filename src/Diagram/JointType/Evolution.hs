@@ -51,6 +51,7 @@ import Diagram.Information (logFact)
 import qualified Diagram.JointType.Evolution.Information as Info
 import Diagram.JointType.Evolution.Mutation (Mutation(..), MutType(..))
 import qualified Diagram.JointType.Evolution.Mutation as Mut
+import Diagram.JointType.Evolution.Correction (Cor(..))
 import qualified Diagram.JointType.Evolution.Correction as Cor
 import Diagram.JointType.Evolution.TypeState (TypeState)
 import qualified Diagram.JointType.Evolution.TypeState as TS
@@ -117,7 +118,7 @@ getCountIntervals = snd <<$>> getSymCountIntervals
 getSymCountIntervals :: EvolutionState s -> [(Sym,(Count,Count))]
 getSymCountIntervals = do
   ns <- view symCounts
-  CIs _ ndns _ _ <- view typeCIs
+  CIs _ (Counts ndns) _ _ <- view typeCIs
   return $ IM.toList $ flip IM.mapWithKey ndns $ \s ndn ->
     let n = ns U.! s
         n' = n - ndn
@@ -137,14 +138,14 @@ bestMut = MB.findMinLoss <$> numSymbols -- m
 ddInformation :: EvolutionState s -> MutEntry -> Double
 ddInformation st@(ES bigN _ _ _ _ tst memCIs nm _) (ME mut _ ddns dnm _) =
   let m = TS.numSymbols tst
-      ils = getMutCountIntervals st ddns
+      ils = getMutCountIntervals st $ fromCounts ddns
       jt = memCIs^.CIs.jointType
   in Info.mutLoss m bigN nm ils (JT.dims jt) mut dnm
 
 -- | Return the updated count-intervals of symbols whose counts are
 -- affected by a mut, given the delta-delta-symbol-counts of the mut
 getMutCountIntervals :: EvolutionState s -> IntMap Int -> [(Count,Count)]
-getMutCountIntervals (ES _ _ ns _ _ _ (CIs _ ndns _ _) _ _) ddns =
+getMutCountIntervals (ES _ _ ns _ _ _ (CIs _ (Counts ndns) _ _) _ _) ddns =
   IM.elems $ IM.mergeWithKey (Just .:. f)
   (const IM.empty) (IM.mapWithKey $ flip f 0)
   ndns ddns
@@ -220,7 +221,7 @@ pushMut me@(ME mut _ mutDdns mutDnm _) = do
   let mkMEU_ nIl dc = MEU nIl dc CIs.empty
       mutEntryUpdates_ = M.mergeWithKey (const $ Just .: mkMEU_)
                          (MEU.fromDCounts <$>) (MEU.fromDCor <$>)
-                         n'IlsByAffected dCor
+                         n'IlsByAffected (unCor dCor)
   allCIs <- use jointCIs
   let getCIs = mfoldTree . M.elems . M.restrictKeys allCIs
 
@@ -229,7 +230,7 @@ pushMut me@(ME mut _ mutDdns mutDnm _) = do
         id (fmap MEU.fromDCIs)
         mutEntryUpdates_ (fmap getCIs movedJointss)
 
-  CIs _newTypJT ndns _ _ <- use typeCIs
+  CIs _newTypJT (Counts ndns) _ _ <- use typeCIs
   -- str <- use doubly >>= D.toList
   let n'Of s = maybe n (n-) $ IM.lookup s ndns
         where n = ns U.! s
@@ -269,7 +270,7 @@ pushMut me@(ME mut _ mutDdns mutDnm _) = do
 -- computed explicitly anyway, but remember to filter them out)
 pushMutCIs :: forall m. (PrimMonad m, MonadIO m) => Doubly (PrimState m) ->
   TypeState (PrimState m) -> TypeState (PrimState m) -> MutEntry -> CIs ->
-  m (Map Mutation (IntMap Int), CIs)
+  m (Cor, CIs)
 pushMutCIs dly old_tst new_tst me typCIs =
   fmap toLazy $ S.effects $ flip execStateT st0 $
   distribute $ S.mapM procMutCI $
@@ -286,32 +287,32 @@ pushMutCIs dly old_tst new_tst me typCIs =
       where memSup = TS.member sup_tst
             memMut = fmap not .: TS.member sub_tst
 
-    getDelta :: CI -> [CI] -> m (Map Mutation (IntMap Int))
+    getDelta :: CI -> [CI] -> m Cor
     getDelta super subs = Cor.deltaOnAllMuts dly
                           (super, sup_tst) (subs, sub_tst)
 
-    procAddMutCI :: CI -> StateT (Map Mutation (IntMap Int) :!: CIs) m ()
+    procAddMutCI :: CI -> StateT (Cor :!: CIs) m ()
     procAddMutCI mutCI = (lift (superCI mutCI) >>=) $ flip whenJust $ \case
       Nothing -> do -- super == ci
-        (_1 %=) . Cor.union =<< lift (getDelta mutCI [])
+        (_1 %=) . (<>) =<< lift (getDelta mutCI [])
         _2 %== insert1 mutCI
       Just (super, subs) -> do -- super > ci
-        (_1 %=) . Cor.union =<< lift (getDelta super subs)
+        (_1 %=) . (<>) =<< lift (getDelta super subs)
         _2 %== foldr (>=>) (insert1 super) -- insert after
                            (delete1 <$> subs) -- dels first
 
-    procDelMutCI :: CI -> StateT (Map Mutation (IntMap Int) :!: CIs) m ()
+    procDelMutCI :: CI -> StateT (Cor :!: CIs) m ()
     procDelMutCI mutCI = (lift (superCI mutCI) >>=) $ flip whenJust $ \case
       Nothing -> do -- super == ci
-        (_1 %=) . Cor.union =<< lift (getDelta mutCI [])
+        (_1 %=) . (<>) =<< lift (getDelta mutCI [])
         _2 %== delete1 mutCI
       Just (super, subs) -> do -- super > ci
-        (_1 %=) . Cor.union =<< lift (getDelta super subs)
+        (_1 %=) . (<>) =<< lift (getDelta super subs)
         _2 %== foldr (<=<) (delete1 super) -- del first
                            (insert1 <$> subs) -- inserts after
 
     -- we modify the JT here, and do all the insert-deleting in procs
-    st0 = M.empty :!: cis0
+    st0 = mempty :!: cis0
     cis0 = over CIs.jointType (Mut.unsafeApply mut) typCIs
 
     mutCIsCount = IM.size mutCIsBhd -- TODO: bookkeep?
@@ -323,11 +324,12 @@ pushMutCIs dly old_tst new_tst me typCIs =
 -- deltas of sym counts on that type of a mut (delta delta, `ddn`),
 -- return the before/after values of delta on counts (n,n') as well as
 -- the delta on the dnsLoss that is incured by the change.
-pushMut_n'Ils :: U.Vector Count -> IntMap Int -> IntMap Int ->
-                  IntMap (Count, Count, Double)
-pushMut_n'Ils ns = IM.mergeWithKey col
-                   (const IM.empty) -- ndns only
-                   (IM.mapWithKey newDns)
+pushMut_n'Ils :: U.Vector Count -> Counts -> Counts ->
+                 IntMap (Count, Count, Double)
+pushMut_n'Ils ns (Counts ndns) (Counts ddns) = IM.mergeWithKey col
+                                               (const IM.empty) -- ndns only
+                                               (IM.mapWithKey newDns)
+                                               ndns ddns
   where
     col :: Int -> Count -> Count -> Maybe (Count, Count, Double)
     col s ndn ddn = seq dLoss $ Just (old_n', new_n', dLoss)
@@ -365,23 +367,22 @@ mkMutEntry mut = do
     ME.fromParamsWithCor (n'Of ns ndns) mut mutCIs cor
 
   where
-    n'Of ns ndns s = maybe n (n-) $ IM.lookup s ndns
+    n'Of ns (Counts ndns) s = maybe n (n-) $ IM.lookup s ndns
       where n = ns U.! s
 
 ----------
 -- INIT --
 ----------
 
--- | Initialize a new EvolutionState
+-- | Initialize a new EvolutionState with a joint type, but without type
+-- joints (compute from scratch)
 init :: (PrimMonad m, MonadIO m) => Int -> Int -> Doubly (PrimState m) ->
   U.Vector Int -> Joints CIs -> JointType -> m (EvolutionState (PrimState m))
 init m bigN dly ns allCIs jt = init_ m bigN dly ns allCIs (jt, memJointCIs)
-  where
-    memJointCIs = M.filterWithKey (const . uc (JT.member jt)) allCIs
+  where memJointCIs = M.filterWithKey (const . uc (JT.member jt)) allCIs
 
--- | Construct a new EvolutionState where the second set of CIs given is
--- a subset of the first set and corresponds exactly to its entries for
--- each joint that falls under the given type.
+-- | Construct a new EvolutionState given a joint type and its member
+-- joints
 init_ :: forall m. (PrimMonad m, MonadIO m) => Int -> Int ->
          Doubly (PrimState m) -> U.Vector Int -> Joints CIs ->
          (JointType, Joints CIs) -> m (EvolutionState (PrimState m))
@@ -395,8 +396,8 @@ init_ m bigN dly ns allCIs (jt, memJointCIs) = do
               S.each $ M.toList allCIs
 
   let memCIsCount = IM.size $ memCIs^.CIs.byHead -- TODO: bookkeep size?
-      insertCor ci = (Cor.onAllMuts dly tst ci <&>) . Cor.union
-  corByMut <- S.foldM_ (flip insertCor) (return M.empty) return $
+      insertCor ci = (Cor.onAllMuts dly tst ci <&>) . (<>)
+  corByMut <- S.foldM_ (flip insertCor) (return mempty) return $
               withPB memCIsCount "Counting all correction terms" $
               S.each $ CIs.toList memCIs
 
@@ -406,21 +407,21 @@ init_ m bigN dly ns allCIs (jt, memJointCIs) = do
           ME.fromParams n'Of) -- only CIs
         (M.mapWithKey $ -- note: mergeWithKey can pass empty maps, so map errs
           err' . ("have cor, but CIs missing: " ++) . show .: (,)) -- only cor
-        cisByMut corByMut
+        cisByMut (unCor corByMut)
 
   books <- MB.fromList m $ M.elems es
   return $ ES { _stringLen  = bigN
-                    , _doubly     = dly
-                    , _symCounts  = ns
-                    , _jointCIs   = allCIs
-                    , _stepNumber = 0
-                    , _typeState  = tst
-                    , _typeCIs    = memCIs
-                    , _jointCount = nm
-                    , _mutBooks   = books }
+              , _doubly     = dly
+              , _symCounts  = ns
+              , _jointCIs   = allCIs
+              , _stepNumber = 0
+              , _typeState  = tst
+              , _typeCIs    = memCIs
+              , _jointCount = nm
+              , _mutBooks   = books }
   where
     allJoints = M.keys allCIs
-    memCIs@(CIs _ ndns _ _) = mfoldTree $ M.elems memJointCIs
+    memCIs@(CIs _ (Counts ndns) _ _) = mfoldTree $ M.elems memJointCIs
     n'Of s = maybe n (n-) $ IM.lookup s ndns
       where n = ns U.! s
     err' = err . ("init: " ++)
@@ -519,7 +520,7 @@ validate (ES bigN dly ns allCIs _ tst memCIs nm books) = do
                       ++ pShow vals
 
 validateCIs :: String -> CIs -> CIs -> ()
-validateCIs msg (CIs jt ndns bhd btl) (CIs jt' ndns' bhd' btl')
+validateCIs msg (CIs jt (Counts ndns) bhd btl) (CIs jt' (Counts ndns') bhd' btl')
   | jt /= jt' = err' "joint types" (jt,jt')
   | ndns /= ndns' = err' "joint counts (individual)" $ imValDiff ndns ndns'
   | bhd /= bhd' = err' "CIs (by head)" $ imKeyDiff bhd bhd'

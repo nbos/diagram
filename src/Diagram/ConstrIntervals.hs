@@ -42,7 +42,7 @@ import Diagram.ConstrIntervals.Internal
 data JoinState = JoinState
   { __A :: !CIs -- some set of intervals 'A'
   , __B :: !CIs -- some other set of intervals 'B'
-  , _joinCor :: !(IntMap Int) -- sym count delta accumulator
+  , _joinCor :: !Counts -- sym count delta accumulator
 } deriving (Show,Eq)
 makeLenses ''JoinState
 
@@ -65,8 +65,8 @@ join = fst .: join_
 -- | More general join function which leaks the difference in counts
 -- between the sum of the counts of each set of intervals and the counts
 -- of the returned set of intervals (snd)
-join_ :: CIs -> CIs -> (CIs, IntMap Int)
-join_ ciAs ciBs = flip evalState (JoinState ciAs ciBs IM.empty) $ do
+join_ :: CIs -> CIs -> (CIs, Counts)
+join_ ciAs ciBs = flip evalState (JoinState ciAs ciBs mempty) $ do
   -- traceM "  CIs.join_ called"
   -- checkIntegrity_ ciAs
   -- traceM $ "  ciAs (valid) = " ++ pShow ciAs
@@ -91,9 +91,7 @@ join_ ciAs ciBs = flip evalState (JoinState ciAs ciBs IM.empty) $ do
   cor <- use joinCor
   bhd <- uses2 (_A.byHead) (_B.byHead) $ IM.unionWithKey err'
   btl <- uses2 (_A.byTail) (_B.byTail) $ IM.unionWithKey err'
-  let ns' = -- L.foldl' (flip $ uc alter) ns (IM.toList dns)
-        IM.mergeWithKey (\_ n dn -> nothingIf (==0) (n + dn))
-        id id ns cor
+  let ns' = ns <> cor
 
   -- traceM $ "res = " ++ pShow res
   return ( CIs jt ns' bhd btl -- checkIntegrityId -- (debug)
@@ -103,7 +101,7 @@ join_ ciAs ciBs = flip evalState (JoinState ciAs ciBs IM.empty) $ do
     JT uA0 uA1 = ciAs^.jointType
     JT uB0 uB1 = ciBs^.jointType
     jt = JT.join (ciAs^.jointType) (ciBs^.jointType)
-    ns = IM.unionWith (+) (ciAs^.symCounts) (ciBs^.symCounts)
+    ns = ciAs^.symCounts <> ciBs^.symCounts
 
     alter s d = flip IM.alter s $ \case
       Nothing -> Just d
@@ -112,7 +110,7 @@ join_ ciAs ciBs = flip evalState (JoinState ciAs ciBs IM.empty) $ do
     -- inc = inc_ 1
     dec = inc_ (-1)
     inc_ :: Int -> Sym -> StateT JoinState Identity ()
-    inc_ d s = joinCor %= alter s d
+    inc_ d s = joinCor %= Counts . alter s d . fromCounts
 
     -- | Given a constructive interval from 'B' whose head collides with
     -- the tail of an interval of the other set 'A', join together, fix
@@ -161,7 +159,7 @@ debug_join :: PrimMonad m => Doubly (PrimState m) -> CIs -> CIs -> m CIs
 debug_join = fmap fst .:. debug_join_
 
 debug_join_ :: PrimMonad m => Doubly (PrimState m) ->
-               CIs -> CIs -> m (CIs, IntMap Int)
+               CIs -> CIs -> m (CIs, Counts)
 debug_join_ dly cisA cisB = do
   unlessM (valid dly cisA) $ do
     traceM' $ "supplied CIs not valid (left): \n" ++ show cisA
@@ -188,7 +186,7 @@ debug_join_ dly cisA cisB = do
 data DiffState = DiffState
   { _byHeadRes :: IntMap CI -- sometimes diff is only called for the delta
   , _byTailRes :: IntMap CI -- sometimes diff is only called for the delta
-  , _diffCor :: !(IntMap Int) -- sym count delta accumulator
+  , _diffCor :: !Counts -- sym count delta accumulator
 } deriving (Show,Eq)
 makeLenses ''DiffState
 
@@ -202,7 +200,7 @@ makeLenses ''DiffState
 -- counts of the difference (i.e. the Cor of this mut).
 difference :: PrimMonad m => Doubly (PrimState m) ->
   Maybe (Sym -> Sym -> m Bool) -> Maybe (Sym -> Sym -> m Bool) ->
-  CIs -> CIs -> m (CIs, IntMap Int)
+  CIs -> CIs -> m (CIs, Counts)
 difference dly memSuper_ memSub_ cisA cisB = do
   -- checkIntervalsIntegrity dly cisA -- (debug)
   -- checkIntervalsIntegrity dly cisB -- (debug)
@@ -210,13 +208,13 @@ difference dly memSuper_ memSub_ cisA cisB = do
   -- traceM =<< ("memSuper:\n" ++) <$> pShowStream memSuper (D.stream dly)
   -- traceM =<< ("memSub:\n" ++) <$> pShowStream memSub (D.stream dly)
 
-  DiffState bhdC btlC cor <- flip execStateT (DiffState bhdA btlA IM.empty) $
+  DiffState bhdC btlC cor <- flip execStateT (DiffState bhdA btlA mempty) $
     forM_ (IM.elems bhdB) $ \ci@(CI subHd _ _ subTl _) ->
     (getSuper ci >>=) $ \case
       Nothing -> do -- super doesn't start here, but ci is inside it
         -- traceM "super doesn't start here\n"
         ciCounts <- CI.symCounts dly ci
-        diffCor %= imUnion (negate <$> ciCounts)
+        diffCor %= (~~ ciCounts)
       Just Nothing -> do -- super is identical, remove indexes, cor is 0
         -- traceM "super is self\n"
         byHeadRes %= IM.delete subHd
@@ -229,16 +227,16 @@ difference dly memSuper_ memSub_ cisA cisB = do
         supCounts <- CI.symCounts dly super
         -- traceShowM ("negate <$> ciCounts",negate <$> ciCounts)
         -- traceShowM ("supCounts",supCounts)
-        diffCor %= imUnion ((negate <$> ciCounts) `imUnion` supCounts)
+        diffCor %= (<> (supCounts ~~ ciCounts))
         forM_ rems $ \r@(CI remHd _ _ remTl _) -> do
           byHeadRes %= IM.insert remHd r
           byTailRes %= IM.insert remTl r
           remCounts <- CI.symCounts dly r
           -- traceShowM ("negate <$> remCounts",negate <$> remCounts)
-          diffCor %= imUnion (negate <$> remCounts)
+          diffCor %= (~~ remCounts)
 
   -- traceShowM ("cor",cor)
-  let nsC = nsA `imUnion` (negate <$> (nsB `imUnion` cor))
+  let nsC = nsA ~~ (nsB <> cor)
       res = CIs jtA nsC bhdC btlC
   -- traceM $ "  res = " ++ pShow res
   -- checkIntervalsIntegrity dly res -- (debug)

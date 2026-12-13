@@ -90,7 +90,7 @@ lookup = \case
 
 -- | Insert an entry in the books
 insert :: PrimMonad m => MutEntry -> MutBooksT m ()
-insert e@(ME mut _ ddns _ _) = do
+insert e@(ME mut _ (Counts ddns) _ _) = do
   case mut of
     AddLeft  s0 -> addLeftBooks  %= insert1 s0 e
     AddRight s1 -> addRightBooks %= insert1 s1 e
@@ -105,7 +105,7 @@ insert e@(ME mut _ ddns _ _) = do
 -- associated with that mutation.
 delete :: PrimMonad m => Mutation -> MutBooksT m ()
 delete mut = do
-  (ME _ _ ddns _ _) <- case mut of
+  (ME _ _ (Counts ddns) _ _) <- case mut of
     AddLeft  s0 -> addLeftBooks  %%= findDelete1 s0
     AddRight s1 -> addRightBooks %%= findDelete1 s1
     Add2  s0 s1 -> add2Books     %%= findDelete2 s0 s1

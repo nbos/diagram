@@ -2,6 +2,7 @@
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE TupleSections #-}
+{-# LANGUAGE InstanceSigs #-}
 
 module Diagram.JointType.Evolution.Correction
   (module Diagram.JointType.Evolution.Correction) where
@@ -11,7 +12,6 @@ import Prelude hiding (init)
 import Control.Monad
 import Control.Monad.State.Strict
 
-import Data.Maybe
 import Data.Functor
 import qualified Data.List as L
 import Data.List.NonEmpty (NonEmpty(..),(<|))
@@ -20,7 +20,6 @@ import qualified Data.List.NonEmpty as NE
 import qualified Data.Set as S
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
-import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IM
 
 import Diagram.Primitive
@@ -50,19 +49,31 @@ import Diagram.Util
 -- Cor --
 ---------
 
-type Cor = Map Mutation (IntMap Int)
+newtype Cor = Cor { unCor :: Map Mutation Counts } deriving (Show,Eq,Ord)
+instance Semigroup Cor where
+  (<>) :: Cor -> Cor -> Cor
+  Cor m <> Cor m' = Cor $ M.mergeWithKey comb id id m m'
+    where comb _ a b | res == mempty = Nothing
+                     | otherwise = Just res
+            where res = a <> b
+instance Monoid Cor where
+  mempty :: Cor
+  mempty = Cor M.empty
+instance Group Cor where
+  invert :: Cor -> Cor
+  invert = Cor . fmap invert . unCor
+
+  (~~) :: Cor -> Cor -> Cor
+  Cor m ~~ Cor m' = Cor $ M.mergeWithKey comb id (fmap invert) m m'
+    where comb _ a b | res == mempty = Nothing
+                     | otherwise = Just res
+            where res = a ~~ b
+
+  pow :: Integral x => Cor -> x -> Cor
+  pow (Cor m) n = Cor $ fmap (flip pow n) m
 
 empty :: Cor
-empty = M.empty
-
--- | Instead of M.unionWith (IM.unionWith (+)) and having to worry about
--- empty\/null entries
-union :: Cor -> Cor -> Cor
-union = M.mergeWithKey (const $ nothingIf IM.null .: imUnion) id id
-
-unions :: [Cor] -> Cor
-unions [] = empty
-unions (c:cs) = L.foldl' union c cs -- (use foldTree?)
+empty = mempty
 
 ------------------
 -- ENTRY POINTS --
@@ -73,7 +84,7 @@ onAllMuts :: PrimMonad m =>
 onAllMuts dly tst ci = do
   onAdd <- onAddMuts dly (TS.member tst) (TS.addMutOf tst) ci
   onDel <- onDelMuts dly (TS.delMutsOf tst) ci
-  return $ M.unionWith (error "impossible") onAdd onDel
+  return $ onAdd <> onDel
 
 -- | Where a set of CIs (subs :: [CI]) inhabiting a JointType (sub_tst
 -- :: TypeState) join with neighboring CIs (muts :: [CI]) inhabiting a
@@ -94,31 +105,28 @@ deltaOnAllMuts dly (supCI, supTS) (subCIs, subTS) = do
   -- traceShowM ("supDelCor", supDelCor)
   subDelCor <- forM subCIs $ onDelMuts dly (delMutsOf subTS supTS)
   -- traceShowM ("subDelCor", subDelCor)
-  let delCorDelta = foldr union supDelCor $ negate <<<$>>> subDelCor
+  let delCorDelta = supDelCor ~~ (mconcat subDelCor)
 
   -- Add Cor --
   (mSupAddChains, inters) <- composeAddsSub dly memSup supAddMuts notInMut supCI
   -- traceM $ "mSuperAddChains: " ++ pShow mSupAddChains
   -- traceM $ "inters: " ++ pShow inters
-  mutsSupAddCor :: [Cor] <- case mSupAddChains of
-    Nothing -> sequence [ onSupAddMuts supCI ]
-    Just supAddChains -> return (uc fromAddChain <$> supAddChains)
+  mutsSupAddCor <- case mSupAddChains of
+    Nothing -> onSupAddMuts supCI
+    Just supAddChains -> return $ mconcat (uc fromAddChain <$> supAddChains)
   -- traceShowM ("mutsSupAddCor", mutsSupAddCor)
-  intersSupAddCor <- forM inters $ \(mu,ci) ->
-    onSupAddMuts ci <&> (`M.restrictKeys` S.singleton mu)
+  intersSupAddCor <- fmap mconcat $ forM inters $ \(mu,ci) ->
+    onSupAddMuts ci <&> (Cor . (`M.restrictKeys` S.singleton mu) . unCor)
   -- traceM $ "intersSupAddCor: " ++ pShow intersSupAddCor
-  let supAddCor = mutsSupAddCor ++ intersSupAddCor
+  let supAddCor = mutsSupAddCor <> intersSupAddCor
   -- traceShowM ("supAddCor", supAddCor)
-  subAddCor <- forM subCIs onSubAddMuts
+  subAddCor <- mconcat <$> forM subCIs onSubAddMuts
   -- traceShowM ("subAddCor", subAddCor)
-  intersSubAddCor <- forM inters $ \(mu,ci) ->
-    onSubAddMuts ci <&> (`M.restrictKeys` S.singleton mu)
+  intersSubAddCor <- fmap mconcat $ forM inters $ \(mu,ci) ->
+    onSubAddMuts ci <&> (Cor . (`M.restrictKeys` S.singleton mu) . unCor)
   -- traceM $ "intersSubAddCor: " ++ pShow intersSubAddCor
-  let addCorDelta = fromMaybe M.empty $ foldTree union $
-        supAddCor ++ (negate <<<$>>> (subAddCor ++ intersSubAddCor))
-
-  return $ M.unionWith (error "impossible (disjoint)")
-    addCorDelta delCorDelta
+  let addCorDelta = supAddCor ~~ (subAddCor <> intersSubAddCor)
+  return $ addCorDelta <> delCorDelta
   where
     memSup = TS.member supTS
     memSub = TS.member subTS
@@ -167,7 +175,7 @@ deltaOnAllMuts dly (supCI, supTS) (subCIs, subTS) = do
 -- injective, with no `sub` predicate.
 onAddMuts :: PrimMonad m => Doubly (PrimState m) ->
   (Sym -> Sym -> m Bool) -> (Sym -> Sym -> m (Maybe Mutation)) -> CI -> m Cor
-onAddMuts = fmap (unions . fmap (uc fromAddChain)) .:: composeAdds
+onAddMuts = fmap (mconcat . fmap (uc fromAddChain)) .:: composeAdds
 
 -- WHERE --
 
@@ -180,14 +188,14 @@ onAddMuts = fmap (unions . fmap (uc fromAddChain)) .:: composeAdds
 -- added to the mut's CIs' counts *before* they are added/subtracted
 -- from the type's or string's counts.
 fromAddChain :: Mutation -> NonEmpty CI -> Cor
-fromAddChain mut cis | IM.null cor = M.empty
-                     | otherwise   = M.singleton mut cor
+fromAddChain mut cis | cor == mempty = mempty
+                     | otherwise = Cor $ M.singleton mut cor
   where cor = fromAddChain_ cis
 
 -- | Fundamental correction calculation on a set of successive
 -- (colliding) CIs, alternating between two disjoint types
-fromAddChain_ :: NonEmpty CI -> IntMap Int
-fromAddChain_ cis = clean $ flip execState IM.empty $ do
+fromAddChain_ :: NonEmpty CI -> Counts
+fromAddChain_ cis = Counts $ clean $ flip execState IM.empty $ do
   forM_ (NE.init cis) $ \(CI _ _ len _ stl) ->
     when (even len) $ modify $ IM.insertWith (+) stl (-1)
   when (d /= 0) $ modify $ IM.insertWith (+) tailSym d
@@ -488,19 +496,21 @@ nextMutCIs dly member addMutOf subCond (CI _ _ _ i0 s0) = (next0 >>=) $ \case
 -- they are added/subtracted from the string's or type's counts.
 onDelMuts :: PrimMonad m => Doubly (PrimState m) ->
              (Sym -> Sym -> m [Mutation]) -> CI -> m Cor
-onDelMuts _ _ (CI _ _ 2 _ _) = return M.empty
+onDelMuts _ _ (CI _ _ 2 _ _) = return mempty
 onDelMuts dly delMutsOf supCI@(CI _ _ supLen supTl supStl) = do
-  M.filter (not . IM.null) -- clean
-    . fmap (IM.filter (/= 0) . go) -- go computes the Cor given grouped delCIs
+  Cor
+    . M.filter (not . (mempty ==)) -- clean
+    . fmap (Counts . IM.filter (/= 0)
+            . fromCounts . go) -- go computes the Cor given grouped delCIs
     . M.fromListWith (<>) . reverse -- reverse preserves order through (<>)
     . ffmap NE.singleton -- (Mut, (Phase, CI)) -> (Mut, NonEmpty (Phase, CI))
     <$> decomposeIn dly delMutsOf supCI -- decomposeIn assigns del muts to CIs
   where
     supLenEven = even supLen
-    go :: NonEmpty (Bool, CI) -> IntMap Int
-    go = flip execState IM.empty . go_ False
+    go :: NonEmpty (Bool, CI) -> Counts
+    go = flip execState mempty . go_ False
       where -- False == 0 == aligned with supCI
-        go_ :: Bool -> NonEmpty (Bool, CI) -> State (IntMap Int) ()
+        go_ :: Bool -> NonEmpty (Bool, CI) -> State Counts ()
         go_ prevRemPhase ((hp, CI _ shd len tl stl) :| rest) = do
           let outOfPhase = prevRemPhase /= hp
           -- out of phase with rem means (phd,hd) (which is in phase)
@@ -529,14 +539,14 @@ onDelMuts dly delMutsOf supCI@(CI _ _ supLen supTl supStl) = do
 
     -- decrement: every symbol that is counted in the del CI, but will
     -- still be constr. in the remainder CI
-    dec :: Sym -> State (IntMap Int) ()
+    dec :: Sym -> State Counts ()
     dec = inc_ (-1)
     -- increment: every symbol that is not counted in the del CI,
     -- but still gets its count reduced in the remainder CI
-    inc :: Sym -> State (IntMap Int) ()
+    inc :: Sym -> State Counts ()
     inc = inc_ 1
-    inc_ :: Int -> Sym -> State (IntMap Int) ()
-    inc_ d s = modify $ IM.insertWith (+) s d
+    inc_ :: Int -> Sym -> State Counts ()
+    inc_ d s = modify $ Counts . IM.insertWith (+) s d . fromCounts
 
 -- WHERE --
 

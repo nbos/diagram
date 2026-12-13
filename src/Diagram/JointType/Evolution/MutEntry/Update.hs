@@ -39,7 +39,7 @@ data Update = MEU
   { _onSymCounts :: !(IntMap (Count, Count, Double)) -- Interval and
     -- loss precomputed because there is a lot of sharing.
 
-  , _onCorrection :: !(IntMap Int) -- Includes changes on correction
+  , _onCorrection :: !Counts -- Includes changes on correction
     -- caused by the introduction or removal of joints into the
     -- JointType through the application of a mutation (not the one
     -- being updated). Does not include changes on correction caused by
@@ -58,12 +58,12 @@ makeLenses ''Update
 ------------------
 
 empty :: Update
-empty = MEU IM.empty IM.empty CIs.empty
+empty = MEU IM.empty mempty CIs.empty
 
 fromDCounts :: IntMap (Count, Count, Double) -> Update
 fromDCounts dnIls = empty{ _onSymCounts = dnIls }
 
-fromDCor :: IntMap Int -> Update
+fromDCor :: Counts -> Update
 fromDCor ddnIls = empty{ _onCorrection = ddnIls }
 
 fromDCIs :: CIs -> Update
@@ -178,25 +178,24 @@ apply oldTS prevMutType newTS n'Of dly me meu = do
 
   -- traceM $ "\n dCIsL = " ++ pShow dCIsL
   dCor' <- case completeOverlap of
-    True -> return IM.empty
-    False -> ( fmap ( fromMaybe IM.empty . foldTree imUnion -- join
-                      . fmap Cor.fromAddChain_ ) -- get Cor
+    True -> return mempty
+    False -> ( fmap ( mconcat . fmap Cor.fromAddChain_ ) -- get Cor
                . fmap (catMaybes . catMaybes) -- no `Nothing` or `Just Nothing`
                . mapM (compose dly memA memB) ) dCIsL
   -- traceM $ "\ndCor' = " ++ pShow dCor'
 
   let
     -- ddns --
-    udddns = dCIs_ns `imUnion` dCor `imUnion` dCor'
+    udddns = dCIs_ns <> dCor <> dCor'
     dddns -- multiple sign flips reduce ultimately to `negate` iff
           -- (Add,Del) or (Del,Add)
       | prevMutType /= thisMutType = udddns
-      | otherwise = negate <$> udddns
+      | otherwise = invert udddns
 
     ddnsIls = IM.mergeWithKey (\_ ddn d -> Just (ddn, ddn + d))
-              (const IM.empty) ((0,) <$>) oldDdns dddns
-    newDdns = IM.mergeWithKey (\_ (_, ddn') _ -> nothingIf (==0) ddn')
-              (snd <$>) id ddnsIls oldDdns -- left-biased union
+              (const IM.empty) ((0,) <$>) (fromCounts oldDdns) (fromCounts dddns)
+    newDdns = Counts $ IM.mergeWithKey (\_ (_, ddn') _ -> nothingIf (==0) ddn')
+              (snd <$>) id ddnsIls (fromCounts oldDdns) -- left-biased union
 
   -- traceM $ pShow ("dCIs_ns",dCIs_ns)
   -- traceM $ pShow ("dCor",dCor)
@@ -255,11 +254,11 @@ apply oldTS prevMutType newTS n'Of dly me meu = do
     n'IlDdns = IM.mergeWithKey (const $ Just .: (,))
                (error "informed of a n' update that is not in ddns")
                (const $ IM.empty)
-               n'Ils oldDdns
+               n'Ils (fromCounts oldDdns)
 
     -- dnm --
     newDnm = oldDnm + dDnm
-    dDnm = negate (sum dddns) & \r ->
+    dDnm = negate (sum $ fromCounts dddns) & \r ->
       if even r then r `div` 2
       else err' $ "expected even number: " ++ show (r, dddns)
 

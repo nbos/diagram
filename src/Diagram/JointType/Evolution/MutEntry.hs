@@ -11,7 +11,6 @@ module Diagram.JointType.Evolution.MutEntry
 import Control.Lens hiding (both,last1,Index,(:>),index)
 
 import Data.Maybe
-import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IM
 
 import Diagram.Pretty
@@ -45,11 +44,11 @@ import Diagram.JointType.Evolution.Mutation ( Mutation(..), MutType(..)
 --  |                                                |
 --  +-----[ mutLoss = dnsLoss + dnmLoss ]------------+
 data MutEntry = ME
-  { _mutation        :: !Mutation     -- mut
-  , _ddSymCountsLoss :: !Double       -- pLoss
-  , _ddSymCounts     :: !(IntMap Int) -- ddns
-  , _dJointCount     :: !Int          -- dnm (ddnm)
-  , _sites           :: !CIs }        -- cis
+  { _mutation        :: !Mutation -- mut
+  , _ddSymCountsLoss :: !Double   -- pLoss
+  , _ddSymCounts     :: !Counts   -- ddns
+  , _dJointCount     :: !Int      -- dnm (ddnm)
+  , _sites           :: !CIs }    -- cis
   deriving (Show,Eq)
 makeLenses ''MutEntry
 
@@ -84,27 +83,27 @@ fromParams :: (Sym -> Count) -> Mutation -> CIs -> MutEntry
 fromParams n'Of mut cis = fromParamsWithDelta n'Of mut cis ddns
   where mutSymCounts = cis^.CIs.symCounts
         ddns = case typeOfMut mut of
-          Add -> negate <$> mutSymCounts
+          Add -> invert mutSymCounts
           Del -> mutSymCounts
 
 -- | Construct a mutation entry with a count correction.
-fromParamsWithCor :: (Sym -> Count) -> Mutation -> CIs -> IntMap Int -> MutEntry
+fromParamsWithCor :: (Sym -> Count) -> Mutation -> CIs -> Counts -> MutEntry
 fromParamsWithCor n'Of mut cis@(CIs _ mutSymCounts _ _) cor =
   fromParamsWithDelta n'Of mut cis ddns
   where
     ddns = case typeOfMut mut of
-      Add -> negate <$> corMutSymCounts
+      Add -> invert corMutSymCounts
       Del -> corMutSymCounts
-    corMutSymCounts = mutSymCounts `imUnion` cor
+    corMutSymCounts = mutSymCounts <> cor
 
 -- | Construct a mutation entry given the delta delta sym count (ddns).
-fromParamsWithDelta :: (Sym -> Count) -> Mutation -> CIs -> IntMap Int -> MutEntry
+fromParamsWithDelta :: (Sym -> Count) -> Mutation -> CIs -> Counts -> MutEntry
 fromParamsWithDelta n'Of mut cis ddns =
   ME mut loss ddns dnm cis
   where
-    two_dnm = negate $ sum ddns
+    two_dnm = negate $ sum $ fromCounts ddns
     dnm = two_dnm `div` 2
-    loss = sum $ flip IM.mapWithKey ddns $
+    loss = sum $ flip IM.mapWithKey (fromCounts ddns) $
       \s ddn -> let n' = n'Of s
                     n'' = n' + ddn
                 in logFact n' - logFact n''
@@ -112,7 +111,7 @@ fromParamsWithDelta n'Of mut cis ddns =
 -- | Inverse of a given mut entry after that mut has been applied.
 recip :: MutEntry -> MutEntry
 recip (ME mut loss ddns dnm cis) =
-  ME (Mut.recip mut) (negate loss) (negate <$> ddns) (negate dnm) cis
+  ME (Mut.recip mut) (negate loss) (invert ddns) (negate dnm) cis
 
 -----------
 -- DEBUG --
@@ -144,13 +143,13 @@ validate jt str n'Of e@(ME mut loss ddns dnm (CIs mutJT mutCounts _ _))
     ++ "\n" ++ pShow e ++ "\n"
   | otherwise = e
   where
-    two_dnm = negate $ sum ddns
+    two_dnm = negate $ sum $ fromCounts ddns
     verif_loss = sum losses
     err_loss = abs $ verif_loss - loss
     rel_err_loss = err_loss / loss
     rel_err_loss_pct = (/100) $ (fromIntegral :: Int -> Double) $
                        round $ rel_err_loss * 10000
-    losses = flip IM.mapWithKey ddns $ \s ddn -> do
+    losses = flip IM.mapWithKey (fromCounts ddns) $ \s ddn -> do
       let n' = n'Of s
           n'' = n' + ddn
           verif_n   = fromMaybe 0 $ IM.lookup s ns
@@ -178,8 +177,8 @@ validate jt str n'Of e@(ME mut loss ddns dnm (CIs mutJT mutCounts _ _))
             ++ "  n': "  ++ show n'  ++ "\n"
             ++ "  n'': " ++ show n''
             ++ " (n': " ++ show n' ++ ", ddns: " ++ show ddn
-            ++ " (cis: " ++ show (IM.lookup s mutCounts)
-            ++ ", cor: " ++ show (ddn - fromMaybe 0 (mutCounts IM.!? s)) ++ "))\n"
+            ++ " (cis: " ++ show (IM.lookup s (fromCounts mutCounts))
+            ++ ", cor: " ++ show (ddn - fromMaybe 0 (fromCounts mutCounts IM.!? s)) ++ "))\n"
             ++ "  verif_n: "   ++ show verif_n   ++ "\n"
             ++ "  verif_n': "  ++ show verif_n'  ++ "\n"
             ++ "  verif_n'': " ++ show verif_n'' ++ "\n\n"

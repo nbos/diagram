@@ -9,7 +9,6 @@ import Control.Lens hiding (Index,(:>))
 import qualified Streaming.Prelude as S
 
 import qualified Data.List as L
-import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IM
 
 import Diagram.Primitive
@@ -75,11 +74,11 @@ iSymExtension str (CI hd shd len _ _)
                 S.toList_ . S.take (len-1) . D.streamWithKeyFrom str
                 =<< D.unsafeNextKey str hd
 
-symCounts :: PrimMonad m => Doubly (PrimState m) -> CI -> m (IntMap Count)
+symCounts :: PrimMonad m => Doubly (PrimState m) -> CI -> m Counts
 symCounts _ (CI _ shd 2 _ stl) =
-  return $ IM.insertWith (+) shd 1 $ IM.singleton stl 1
+  return $ Counts $ IM.insertWith (+) shd 1 $ IM.singleton stl 1
 symCounts str ci@(CI _ _ len _ _) = (<$> iSymExtension str ci) $
-  L.foldl' (flip $ uncurry $ IM.insertWith (+)) IM.empty
+  Counts . L.foldl' (flip $ uncurry $ IM.insertWith (+)) IM.empty
   . fmap (\(_,s) -> (s,1)) -- (ix,sym) -> (sym,1)
   . (if P.even len then id else init) -- don't count last if odd
 

@@ -105,6 +105,7 @@ executable diagram
                     , text
                     , extra
                     , vector
+                    , groups
                     , bitvec
                     , random
                     , strict
