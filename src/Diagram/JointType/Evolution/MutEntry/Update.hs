@@ -1,8 +1,8 @@
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE ScopedTypeVariables, TypeOperators #-}
 {-# LANGUAGE LambdaCase, BangPatterns, TupleSections #-}
-module Diagram.Evolution.MutEntry.Update (
-  module Diagram.Evolution.MutEntry.Update ) where
+module Diagram.JointType.Evolution.MutEntry.Update (
+  module Diagram.JointType.Evolution.MutEntry.Update ) where
 
 import Control.Lens hiding (Index, (<|))
 import Control.Monad.Extra
@@ -25,12 +25,12 @@ import Diagram.ConstrIntervals (CIs(..))
 import qualified Diagram.ConstrIntervals as CIs
 
 import Diagram.Information (logFact)
-import Diagram.Evolution.Mutation (Mutation(..),MutType(..))
-import qualified Diagram.Evolution.Mutation as Mut
-import Diagram.Evolution.TypeState (TypeState)
-import qualified Diagram.Evolution.TypeState as TS
-import Diagram.Evolution.MutEntry (MutEntry(..))
-import qualified Diagram.Evolution.Correction as Cor
+import Diagram.JointType.Evolution.Mutation (Mutation(..),MutType(..))
+import qualified Diagram.JointType.Evolution.Mutation as Mut
+import Diagram.JointType.Evolution.TypeState (TypeState)
+import qualified Diagram.JointType.Evolution.TypeState as TS
+import Diagram.JointType.Evolution.MutEntry (MutEntry(..))
+import qualified Diagram.JointType.Evolution.Correction as Cor
 
 import Diagram.Util
 

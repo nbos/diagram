@@ -1,4 +1,5 @@
-module Diagram.Evolution.Mutation (module Diagram.Evolution.Mutation) where
+module Diagram.JointType.Evolution.Mutation
+  (module Diagram.JointType.Evolution.Mutation) where
 
 import Diagram.String
 import Diagram.JointType (JointType)

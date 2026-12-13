@@ -3,7 +3,8 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE TupleSections #-}
 
-module Diagram.Evolution.Correction (module Diagram.Evolution.Correction) where
+module Diagram.JointType.Evolution.Correction
+  (module Diagram.JointType.Evolution.Correction) where
 
 import Prelude hiding (init)
 
@@ -29,9 +30,9 @@ import qualified Diagram.Doubly as D
 import Diagram.ConstrInterval(CI(..))
 import qualified Diagram.ConstrInterval as CI
 
-import Diagram.Evolution.Mutation (Mutation(..))
-import Diagram.Evolution.TypeState (TypeState)
-import qualified Diagram.Evolution.TypeState as TS
+import Diagram.JointType.Evolution.Mutation (Mutation(..))
+import Diagram.JointType.Evolution.TypeState (TypeState)
+import qualified Diagram.JointType.Evolution.TypeState as TS
 
 import Diagram.Util
 

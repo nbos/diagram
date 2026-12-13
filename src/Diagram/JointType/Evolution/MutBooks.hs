@@ -2,7 +2,8 @@
 {-# LANGUAGE ScopedTypeVariables, RankNTypes #-}
 {-# LANGUAGE TypeApplications, TypeOperators #-}
 {-# LANGUAGE TupleSections, LambdaCase, BangPatterns #-}
-module Diagram.Evolution.MutBooks (module Diagram.Evolution.MutBooks) where
+module Diagram.JointType.Evolution.MutBooks
+  (module Diagram.JointType.Evolution.MutBooks) where
 
 import Prelude hiding (lookup)
 
@@ -26,11 +27,11 @@ import qualified Data.Vector.Mutable as MV
 import Diagram.String
 import Diagram.Primitive
 
-import Diagram.Evolution.Mutation (Mutation(..))
-import Diagram.Evolution.MutEntry (MutEntry(..))
+import Diagram.JointType.Evolution.Mutation (Mutation(..))
+import Diagram.JointType.Evolution.MutEntry (MutEntry(..))
+import qualified Diagram.JointType.Evolution.Information as Info
 
 import Diagram.Util
-import qualified Diagram.Evolution.Information as Info
 
 ---------------
 -- MUT BOOKS --

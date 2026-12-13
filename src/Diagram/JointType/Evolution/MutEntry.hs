@@ -5,7 +5,8 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE TupleSections #-}
 
-module Diagram.Evolution.MutEntry (module Diagram.Evolution.MutEntry) where
+module Diagram.JointType.Evolution.MutEntry
+  (module Diagram.JointType.Evolution.MutEntry) where
 
 import Control.Lens hiding (both,last1,Index,(:>),index)
 
@@ -20,11 +21,11 @@ import Diagram.JointType (JointType)
 import Diagram.ConstrIntervals (CIs(..))
 import qualified Diagram.ConstrIntervals as CIs
 
-import qualified Diagram.Evolution.Mutation as Mut
+import qualified Diagram.JointType.Evolution.Mutation as Mut
 import Diagram.Information (logFact)
-import qualified Diagram.Evolution.Information as Info
-import Diagram.Evolution.Mutation (Mutation(..), MutType(..), typeOfMut)
-
+import qualified Diagram.JointType.Evolution.Information as Info
+import Diagram.JointType.Evolution.Mutation ( Mutation(..), MutType(..)
+                                            , typeOfMut )
 --------------------
 -- MUTATION ENTRY --
 --------------------
