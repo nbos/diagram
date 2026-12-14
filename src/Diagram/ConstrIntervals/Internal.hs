@@ -19,9 +19,10 @@ import qualified Data.IntMap as IM
 import Streaming (Of(..), Stream)
 import qualified Streaming.Prelude as S
 
-import Diagram.Pretty
+import Diagram.Counts
 import Diagram.String
-import Diagram.Primitive
+import Diagram.Primitive (PrimMonad(..))
+import Diagram.Pretty (pShow)
 
 import Diagram.JointType (JointType(..))
 import qualified Diagram.JointType as JT

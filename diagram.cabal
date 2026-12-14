@@ -62,6 +62,7 @@ executable diagram
                       Diagram.Model
                       Diagram.Model.Information
 
+                      Diagram.Counts
                       Diagram.Pretty
                       Diagram.String
                       Diagram.Simple

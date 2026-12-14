@@ -18,8 +18,9 @@ import Data.Bifunctor
 import Data.IntMap (IntMap)
 import qualified Data.IntMap as IM
 
+import Diagram.Counts
 import Diagram.String
-import Diagram.Primitive
+import Diagram.Primitive (PrimMonad(..))
 
 import Diagram.JointType (JointType(..))
 import qualified Diagram.JointType as JT

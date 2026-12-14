@@ -13,13 +13,14 @@ import qualified Data.IntMap.Strict as IM
 import Data.List.NonEmpty (NonEmpty(..),(<|))
 import qualified Data.List.NonEmpty as NE
 
+import Diagram.Counts
 import Diagram.String
-import Diagram.Primitive
+import Diagram.Primitive (PrimMonad(..))
 
 import qualified Diagram.Doubly as D
 import qualified Diagram.UnionType as UT
 import qualified Diagram.JointType as JT
-import Diagram.ConstrInterval (CI(..))
+import Diagram.ConstrInterval (CI(..),Len)
 import qualified Diagram.ConstrInterval as CI
 import Diagram.ConstrIntervals (CIs(..))
 import qualified Diagram.ConstrIntervals as CIs

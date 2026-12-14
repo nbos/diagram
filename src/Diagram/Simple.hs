@@ -15,6 +15,7 @@ import Streaming
 import qualified Streaming.Prelude as S
 
 import Diagram.String
+import Diagram.Counts
 import qualified Diagram.UnionType as UT
 import Diagram.JointType (JointType(JT))
 

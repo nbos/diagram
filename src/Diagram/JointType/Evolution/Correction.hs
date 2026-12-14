@@ -22,11 +22,12 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import qualified Data.IntMap.Strict as IM
 
-import Diagram.Primitive
+import Diagram.Counts
 import Diagram.String
+import Diagram.Primitive
 
 import qualified Diagram.Doubly as D
-import Diagram.ConstrInterval(CI(..))
+import Diagram.ConstrInterval(CI(..),Len)
 import qualified Diagram.ConstrInterval as CI
 
 import Diagram.JointType.Evolution.Mutation (Mutation(..))
@@ -49,16 +50,21 @@ import Diagram.Util
 -- Cor --
 ---------
 
-newtype Cor = Cor { unCor :: Map Mutation Counts } deriving (Show,Eq,Ord)
+newtype Cor = Cor {
+  unCor :: Map Mutation Counts
+  } deriving (Show,Eq,Ord)
+
 instance Semigroup Cor where
   (<>) :: Cor -> Cor -> Cor
   Cor m <> Cor m' = Cor $ M.mergeWithKey comb id id m m'
     where comb _ a b | res == mempty = Nothing
                      | otherwise = Just res
             where res = a <> b
+
 instance Monoid Cor where
   mempty :: Cor
   mempty = Cor M.empty
+
 instance Group Cor where
   invert :: Cor -> Cor
   invert = Cor . fmap invert . unCor

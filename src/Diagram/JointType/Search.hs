@@ -28,11 +28,12 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.HashMap.Strict (HashMap)
 import qualified Data.HashMap.Strict as HM
-
-import Diagram.Pretty
-import Diagram.String
-import Diagram.Primitive
 import qualified Data.Vector.Unboxed as U
+
+import Diagram.Counts
+import Diagram.String
+import Diagram.Primitive (PrimMonad(..))
+import Diagram.Pretty
 
 import qualified Diagram.UnionType as UT
 import Diagram.JointType (JointType(JT))
@@ -48,6 +49,8 @@ import qualified Diagram.JointType.Evolution.TypeState as TS
 import Diagram.JointType.Evolution (EvolutionState)
 import qualified Diagram.JointType.Evolution as ES
 
+import Diagram.Util
+
 type SearchT m = StateT (SearchState (PrimState m)) m
 data SearchState s = SearchState
   { _initsCount  :: !Int
@@ -59,8 +62,11 @@ makeLenses ''SearchState
 
 -- GETTERS --
 
-numSymbols :: Monad m => SearchT m Int
-numSymbols = evoState `uses` ES.numSymbols
+numSymbols :: SearchState s -> Int
+numSymbols = evoState `views` ES.numSymbols
+
+allJointCIs :: SearchState s -> (Joints CIs)
+allJointCIs = view (evoState.ES.jointCIs)
 
 getBest :: SearchState s -> (Double, JointType)
 getBest = minimas `views` (fmap fst . M.findMin)
@@ -85,23 +91,14 @@ hillClimbN num m bigN dly ns allCIs = do
       hillClimb
       i <- use initsCount
       if i < num then do initsCount += 1 -- step
-                         evoState <~ (lift . newES =<< get)
+                         jtx <- use jointsIndex
+                         (jt, jtCIs) <- lift $ genRandom m jtx
+                         evoState %== ES.reinit (jt, jtCIs)
                          go
         else
         minimas `uses` (fmap fst . M.findMin) -- end
 
-newES :: (PrimMonad m, MonadIO m) => SearchState (PrimState m) ->
-         RandT StdGen m (EvolutionState (PrimState m))
-newES (SearchState _ _ _ est jtx) = do
-  (jt, jtCIs) <- genRandom m jtx
-  lift $ ES.init_ m bigN dly ns allCIs (jt, jtCIs)
-  where -- TODO: define a ES.reinit function
-    m      = ES.numSymbols est
-    bigN   = est^.ES.stringLen
-    dly    = est^.ES.doubly
-    ns     = est^.ES.symCounts
-    allCIs = est^.ES.jointCIs
-
+-- | Generate a random JointType and announce to stdout
 genRandom :: (PrimMonad m, MonadIO m) => Int -> Joints2S a ->
              RandT StdGen m (JointType, Joints a)
 genRandom m jtx = do
@@ -117,99 +114,78 @@ genRandom m jtx = do
 
 hillClimb :: forall m. (MonadIO m, PrimMonad m) => SearchT (RandT StdGen m) ()
 hillClimb = do
-  m <- numSymbols
-  allCIs <- use (evoState.ES.jointCIs)
-  let
-    go = do
-      jt@(JT u0 u1) <- evoState `uses` ES.jointType
-      let h = shortHashStr jt
-      (visited `uses` HM.lookup jt >>=) $ \case
+  jt@(JT u0 u1) <- evoState `uses` ES.jointType
+  let h = shortHashStr jt
+  (visited `uses` HM.lookup jt >>=) $ \case
+    Just next -> procStateCollision h next -- interrupt/ends
+    Nothing -> (evoState `uses` ES.bestMut >>=) $ -- FIND MIN MUT --
+      \(ddInfo, me@(ME mut _ _ _ _)) -> if ddInfo <= 0
 
-        -- collision case
-        Just next -> do
-          liftIO $ putStr $ "" ++ yellow ++ h ++ reset ++ " "
-          liftIO $ putStr $ "State already visited, ends at ["
-          (endHash, dInfo) <- case next of
-            Left dInfo -> return (h, dInfo)
-            Right jt' -> do
-              hm <- use visited
-              let followStates a = case hm HM.! a of
-                    Left dInfo -> (shortHashStr a, dInfo)
-                    Right a'   -> followStates a'
-              return $ followStates jt'
+      then do -- step case
+        liftIO $ putStr $ "" ++ gray ++ h ++ reset ++ " "
+        liftIO $ putStr $ printf "%-22s" (pShowMut mut)
+        liftIO $ putStr $ printf "%-10.3e" ddInfo
+        mutJts <- flip TS.jointsOfMut mut =<< use (evoState.ES.typeState)
+        printSomeJoints 60 mutJts
 
-          liftIO $ putStr $ endHash ++ "]. Delta was "
-          liftIO $ putStrLn $ pShow dInfo ++ "."
-          liftIO $ putStrLn "" -- end space
+        zoom evoState (ES.pushMut me) -- PUSH MUT --
+        jt' <- evoState `uses` ES.jointType
+        visited %= HM.insert jt (Right jt')
+        hillClimb -- continue
 
-          minimas %= M.adjust (second (+1)) dInfo -- +1 visits
-          return ()
+      else do -- end case
+        liftIO $ putStr $ "Minimal type achieved [" ++ h ++ "]. Delta is "
+        dInfo <- evoState `uses` ES.getIntroInfo
+        liftIO $ putStrLn $ pShow dInfo ++ "."
 
-        -- new state
-        Nothing -> (evoState `uses` ES.bestMut >>=) $ -- FIND MIN MUT --
-          \(ddInfo, me@(ME mut _ _ _ _)) -> if ddInfo <= 0
+        m <- gets numSymbols
+        liftIO $ putStrLn $ "( 0x" ++ UT.toHex m u0
+        liftIO $ putStrLn $ ", 0x" ++ UT.toHex m u1 ++ " )"
+        typJtsL <- use (evoState.ES.typeState) >>= TS.toJoints
+        let typJts = M.fromList $ fmap (,()) typJtsL
+        printSomeJoints 999 typJts
+        liftIO $ putStrLn "" -- end space
 
-          then do -- step case
-            liftIO $ putStr $ "" ++ gray ++ h ++ reset ++ " "
-            liftIO $ putStr $ printf "%-22s" (pShowMut mut)
-            liftIO $ putStr $ printf "%-10.3e" ddInfo
-            mutJts <- flip TS.jointsOfMut mut =<< use (evoState.ES.typeState)
-            let maxMutJts = sortJointsDesc mutJts
-            liftIO $ putStrLn $ showSomeJoints 60 maxMutJts
+        visited %= HM.insert jt (Left dInfo)
+        minimas %= M.insert dInfo (jt, 1)
+        return ()
 
-            zoom evoState (ES.pushMut me) -- PUSH MUT --
+procStateCollision :: (MonadIO m, PrimMonad m) => String ->
+                      Either Double JointType -> SearchT (RandT StdGen m) ()
+procStateCollision h entry = do
+  liftIO $ putStr $ "" ++ yellow ++ h ++ reset ++ " "
+  liftIO $ putStr $ "State already visited, ends at ["
+  (endHash, dInfo) <- case entry of
+    Left dInfo -> return (h, dInfo)
+    Right jt' -> do
+      hm <- use visited
+      let followStates a = case hm HM.! a of
+            Left dInfo -> (shortHashStr a, dInfo)
+            Right a'   -> followStates a'
+      return $ followStates jt'
 
-            jt' <- evoState `uses` ES.jointType
-            visited %= HM.insert jt (Right jt')
-            go
+  liftIO $ putStr $ endHash ++ "]. Delta was "
+  liftIO $ putStrLn $ pShow dInfo ++ "."
+  liftIO $ putStrLn "" -- end space
 
-          else do -- end/reset case
-            liftIO $ putStr $ "Minimal type achieved [" ++ h ++ "]. Delta is "
-            dInfo <- evoState `uses` ES.getIntroInfo
-            liftIO $ putStrLn $ pShow dInfo ++ "."
-
-            liftIO $ putStrLn $ "( 0x" ++ UT.toHex m u0
-            liftIO $ putStrLn $ ", 0x" ++ UT.toHex m u1 ++ " )"
-            typJts <- use (evoState.ES.typeState) >>= TS.toJoints
-            let maxTypJts = sortJointsDesc $ M.fromList $ fmap (,()) typJts
-            liftIO $ putStrLn $ showSomeJoints 999 maxTypJts
-            liftIO $ putStrLn "" -- end space
-
-            visited %= HM.insert jt (Left dInfo)
-            minimas %= M.insert dInfo (jt, 1)
-            return ()
-
-    -- sort joints from high to low joints count (uses allCIs for counts)
-    sortJointsDesc :: Map (Sym, Sym) b -> [(Sym, Sym)]
-    sortJointsDesc = fmap snd . L.sortOn (Down . fst) . fmap swap . M.toList
-                     . M.intersectionWith (const . CIs.jointCount) allCIs
-  go
+  minimas %= M.adjust (second (+1)) dInfo -- +1 visits
+  return ()
 
 --------------
 -- PRINTING --
 --------------
 
-hashStr :: Hashable a => a -> String
-hashStr = printf ("%016x") . hash
+-- | Given a char width, print some joints in reverse order of counts
+-- (most significant first). Use allCIs index from ES to get counts.
+printSomeJoints :: (MonadIO m, PrimMonad m) =>
+                   Int -> Joints b -> SearchT (RandT StdGen m) ()
+printSomeJoints qty jts = do
+  allCIs <- gets allJointCIs
+  liftIO $ putStrLn $ showSomeJoints qty $
+    fmap snd $ L.sortOn (Down . fst) $ fmap swap $ M.toList $
+    M.intersectionWith (const . CIs.jointCount) allCIs jts
 
-shortHashStr :: Hashable a => a -> String
-shortHashStr = take 7 . printf ("%016x") . hash
-
-showBytes :: [Word8] -> String
-showBytes = escapeChars . unpack . TE.decodeUtf8Lenient . BS.pack
-
-escapeChars :: String -> String
-escapeChars = concatMap $ \case
-  '\n' -> "\\n"  -- newline with \n
-  '\t' -> "\\t"  -- tab with \t
-  '\r' -> "\\r"  -- carriage return with \r
-  '\\' -> "\\\\" -- backslash with \\
-  '\"' -> "\\\"" -- double quote with \"
-  '\'' -> "\\'"  -- single quote with \'
-  -- ','  -> "\\,"  -- for CSV
-  c    -> [c]
-
--- only for Syms < 256
+-- NOTE: only for Syms < 256
 showSomeJoints :: Int -> [(Sym, Sym)] -> String
 showSomeJoints width ss
   | width < 5 = pad (if null ss && width >= 2 then gray ++ "[]" ++ reset
@@ -229,3 +205,23 @@ showSomeJoints width ss
         sep' = gray ++ sep ++ reset
 
     pad s = s ++ replicate (width - length s) ' '
+
+showBytes :: [Word8] -> String
+showBytes = escapeChars . unpack . TE.decodeUtf8Lenient . BS.pack
+
+escapeChars :: String -> String
+escapeChars = concatMap $ \case
+  '\n' -> "\\n"  -- newline with \n
+  '\t' -> "\\t"  -- tab with \t
+  '\r' -> "\\r"  -- carriage return with \r
+  '\\' -> "\\\\" -- backslash with \\
+  '\"' -> "\\\"" -- double quote with \"
+  '\'' -> "\\'"  -- single quote with \'
+  -- ','  -> "\\,"  -- for CSV
+  c    -> [c]
+
+hashStr :: Hashable a => a -> String
+hashStr = printf ("%016x") . hash
+
+shortHashStr :: Hashable a => a -> String
+shortHashStr = take 7 . printf ("%016x") . hash

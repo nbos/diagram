@@ -11,11 +11,14 @@ import qualified Streaming.Prelude as S
 import qualified Data.List as L
 import qualified Data.IntMap.Strict as IM
 
-import Diagram.Primitive
+import Diagram.Counts
 import Diagram.String
+import Diagram.Primitive
 import qualified Diagram.Doubly as D
+
 import Diagram.Util
 
+type Len = Int
 data CI = CI { _headIndex  :: !Index
              , _headSymbol :: !Sym
              , _ciLength   :: !Len

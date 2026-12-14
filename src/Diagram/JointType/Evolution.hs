@@ -33,9 +33,10 @@ import qualified Data.Vector.Unboxed as U
 import Streaming
 import qualified Streaming.Prelude as S
 
+import Diagram.Counts
+import Diagram.Primitive (PrimMonad(..))
 import Diagram.Pretty
 import Diagram.Progress
-import Diagram.Primitive
 
 import Diagram.Joints (Joints)
 import Diagram.JointType (JointType)
@@ -294,20 +295,20 @@ pushMutCIs dly old_tst new_tst me typCIs =
     procAddMutCI :: CI -> StateT (Cor :!: CIs) m ()
     procAddMutCI mutCI = (lift (superCI mutCI) >>=) $ flip whenJust $ \case
       Nothing -> do -- super == ci
-        (_1 %=) . (<>) =<< lift (getDelta mutCI [])
+        (_1 <>=) =<< lift (getDelta mutCI [])
         _2 %== insert1 mutCI
       Just (super, subs) -> do -- super > ci
-        (_1 %=) . (<>) =<< lift (getDelta super subs)
+        (_1 <>=) =<< lift (getDelta super subs)
         _2 %== foldr (>=>) (insert1 super) -- insert after
                            (delete1 <$> subs) -- dels first
 
     procDelMutCI :: CI -> StateT (Cor :!: CIs) m ()
     procDelMutCI mutCI = (lift (superCI mutCI) >>=) $ flip whenJust $ \case
       Nothing -> do -- super == ci
-        (_1 %=) . (<>) =<< lift (getDelta mutCI [])
+        (_1 <>=) =<< lift (getDelta mutCI [])
         _2 %== delete1 mutCI
       Just (super, subs) -> do -- super > ci
-        (_1 %=) . (<>) =<< lift (getDelta super subs)
+        (_1 <>=) =<< lift (getDelta super subs)
         _2 %== foldr (<=<) (delete1 super) -- del first
                            (insert1 <$> subs) -- inserts after
 
@@ -380,6 +381,14 @@ init :: (PrimMonad m, MonadIO m) => Int -> Int -> Doubly (PrimState m) ->
   U.Vector Int -> Joints CIs -> JointType -> m (EvolutionState (PrimState m))
 init m bigN dly ns allCIs jt = init_ m bigN dly ns allCIs (jt, memJointCIs)
   where memJointCIs = M.filterWithKey (const . uc (JT.member jt)) allCIs
+
+-- | Re-initialize state with a fresh type-joints pair, re-using the
+-- same parameters `m`, `bigN`, the string, counts, and CIs index
+reinit :: (PrimMonad m, MonadIO m) => (JointType, Joints CIs) ->
+          EvolutionState (PrimState m) -> m (EvolutionState (PrimState m))
+reinit (jt, memJointCIs) (ES bigN dly ns allCIs _ ts _ _ _) = do
+  init_ m bigN dly ns allCIs (jt, memJointCIs)
+  where m = TS.numSymbols ts
 
 -- | Construct a new EvolutionState given a joint type and its member
 -- joints

@@ -13,9 +13,11 @@ import Control.Lens hiding (both,last1,Index,(:>),index)
 import Data.Maybe
 import qualified Data.IntMap.Strict as IM
 
-import Diagram.Pretty
+import Diagram.Counts
 import Diagram.String
 import qualified Diagram.Simple as Simple
+import Diagram.Pretty
+
 import Diagram.JointType (JointType)
 import Diagram.ConstrIntervals (CIs(..))
 import qualified Diagram.ConstrIntervals as CIs
