@@ -8,6 +8,7 @@ module Diagram.JointType.Search (module Diagram.JointType.Search) where
 
 import Prelude hiding (init)
 import System.Random (StdGen)
+import Control.Monad.Extra
 import Control.Monad.State.Strict
 import Control.Monad.Trans.Random.Lazy (RandT)
 import Control.Lens hiding (both,last1,Index,(:>),index)
@@ -54,7 +55,7 @@ import Diagram.Util
 type SearchT m = StateT (SearchState (PrimState m)) m
 data SearchState s = SearchState
   { _initsCount  :: !Int
-  , _minimas     :: !(Map Double (JointType, Count))
+  , _minima      :: !(Map Double (JointType, Count))
   , _visited     :: !(HashMap JointType (Either Double JointType))
   , _evoState    :: !(EvolutionState s)
   , _jointsIndex :: !(Joints2S CIs) } -- two-way sized index for rand gen
@@ -69,7 +70,7 @@ allJointCIs :: SearchState s -> (Joints CIs)
 allJointCIs = view (evoState.ES.jointCIs)
 
 getBest :: SearchState s -> (Double, JointType)
-getBest = minimas `views` (fmap fst . M.findMin)
+getBest = minima `views` (fmap fst . M.findMin)
 
 -----------
 -- ENTRY --
@@ -88,7 +89,7 @@ hillClimbN num m bigN dly ns allCIs = do
   where
     go :: SearchT (RandT StdGen m) (Double, JointType)
     go = do
-      hillClimb
+      hillClimbMemo
       i <- use initsCount
       if i < num then do initsCount += 1 -- step
                          jtx <- use jointsIndex
@@ -96,7 +97,7 @@ hillClimbN num m bigN dly ns allCIs = do
                          evoState %== ES.reinit (jt, jtCIs)
                          go
         else
-        minimas `uses` (fmap fst . M.findMin) -- end
+        minima `uses` (fmap fst . M.findMin) -- end
 
 -- | Generate a random JointType and announce to stdout
 genRandom :: (PrimMonad m, MonadIO m) => Int -> Joints2S a ->
@@ -112,43 +113,65 @@ genRandom m jtx = do
 -- HILL-CLIMBING --
 -------------------
 
-hillClimb :: forall m. (MonadIO m, PrimMonad m) => SearchT (RandT StdGen m) ()
-hillClimb = do
-  jt@(JT u0 u1) <- evoState `uses` ES.jointType
-  let h = shortHashStr jt
+-- | Return current joint type with a short hash identifier
+namedState :: (MonadIO m, PrimMonad m) =>
+              SearchT (RandT StdGen m) (String, JointType)
+namedState = toFst shortHashStr <$> evoState `uses` ES.jointType
+
+-- | Hill-climb from the current state. Return final state.
+hillClimb :: (MonadIO m, PrimMonad m) =>
+             SearchT (RandT StdGen m) (Double, JointType, CIs)
+hillClimb = untilJustM (namedState >>= uc step)
+
+-- | Given the run's current JointType and its shortened hash, take a
+-- hillClimb step if there is a mutation with negative loss, else end
+-- run, recording the minimum reached and return it as Just.
+step :: (MonadIO m, PrimMonad m) => String -> JointType ->
+        SearchT (RandT StdGen m) (Maybe (Double, JointType, CIs))
+step h jt@(JT u0 u1) = do
+  (ddInfo, me@(ME mut _ _ _ _)) <- evoState `uses` ES.bestMut
+
+  if ddInfo <= 0
+    then do -- step case
+      liftIO $ putStr $ "" ++ gray ++ h ++ reset ++ " "
+      liftIO $ putStr $ printf "%-22s" (pShowMut mut)
+      liftIO $ putStr $ printf "%-10.3e" ddInfo
+      mutJts <- flip TS.jointsOfMut mut =<< use (evoState.ES.typeState)
+      printSomeJoints 60 mutJts
+
+      zoom evoState (ES.pushMut me) -- PUSH MUT --
+      jt' <- evoState `uses` ES.jointType
+      visited %= HM.insert jt (Right jt')
+      return Nothing
+
+    else do -- end case
+      liftIO $ putStr $ "Minimal type achieved [" ++ h ++ "]. Delta is "
+      dInfo <- evoState `uses` ES.getIntroInfo
+      liftIO $ putStrLn $ pShow dInfo ++ "."
+
+      m <- gets numSymbols
+      liftIO $ putStrLn $ "( 0x" ++ UT.toHex m u0
+      liftIO $ putStrLn $ ", 0x" ++ UT.toHex m u1 ++ " )"
+      typJtsL <- use (evoState.ES.typeState) >>= TS.toJoints
+      let typJts = M.fromList $ fmap (,()) typJtsL
+      printSomeJoints 999 typJts
+      liftIO $ putStrLn "" -- end space
+
+      visited %= HM.insert jt (Left dInfo)
+      minima %= M.insert dInfo (jt, 1)
+      Just . (dInfo, jt,) -- end
+        <$> use (evoState.ES.typeCIs)
+
+-- | Hill-climb from the current state, but cancel run if visiting a
+-- state that was already visited previously.
+hillClimbMemo :: (MonadIO m, PrimMonad m) => SearchT (RandT StdGen m) ()
+hillClimbMemo = do
+  (h, jt) <- namedState
   (visited `uses` HM.lookup jt >>=) $ \case
     Just next -> procStateCollision h next -- interrupt/ends
-    Nothing -> (evoState `uses` ES.bestMut >>=) $ -- FIND MIN MUT --
-      \(ddInfo, me@(ME mut _ _ _ _)) -> if ddInfo <= 0
-
-      then do -- step case
-        liftIO $ putStr $ "" ++ gray ++ h ++ reset ++ " "
-        liftIO $ putStr $ printf "%-22s" (pShowMut mut)
-        liftIO $ putStr $ printf "%-10.3e" ddInfo
-        mutJts <- flip TS.jointsOfMut mut =<< use (evoState.ES.typeState)
-        printSomeJoints 60 mutJts
-
-        zoom evoState (ES.pushMut me) -- PUSH MUT --
-        jt' <- evoState `uses` ES.jointType
-        visited %= HM.insert jt (Right jt')
-        hillClimb -- continue
-
-      else do -- end case
-        liftIO $ putStr $ "Minimal type achieved [" ++ h ++ "]. Delta is "
-        dInfo <- evoState `uses` ES.getIntroInfo
-        liftIO $ putStrLn $ pShow dInfo ++ "."
-
-        m <- gets numSymbols
-        liftIO $ putStrLn $ "( 0x" ++ UT.toHex m u0
-        liftIO $ putStrLn $ ", 0x" ++ UT.toHex m u1 ++ " )"
-        typJtsL <- use (evoState.ES.typeState) >>= TS.toJoints
-        let typJts = M.fromList $ fmap (,()) typJtsL
-        printSomeJoints 999 typJts
-        liftIO $ putStrLn "" -- end space
-
-        visited %= HM.insert jt (Left dInfo)
-        minimas %= M.insert dInfo (jt, 1)
-        return ()
+    Nothing -> (step h jt >>=) $ \case
+      Nothing -> hillClimbMemo -- continue
+      Just _  -> return () -- end
 
 procStateCollision :: (MonadIO m, PrimMonad m) => String ->
                       Either Double JointType -> SearchT (RandT StdGen m) ()
@@ -156,8 +179,8 @@ procStateCollision h entry = do
   liftIO $ putStr $ "" ++ yellow ++ h ++ reset ++ " "
   liftIO $ putStr $ "State already visited, ends at ["
   (endHash, dInfo) <- case entry of
-    Left dInfo -> return (h, dInfo)
-    Right jt' -> do
+    Left dInfo -> return (h, dInfo) -- already final
+    Right jt' -> do -- inter-state --> find end state
       hm <- use visited
       let followStates a = case hm HM.! a of
             Left dInfo -> (shortHashStr a, dInfo)
@@ -168,7 +191,7 @@ procStateCollision h entry = do
   liftIO $ putStrLn $ pShow dInfo ++ "."
   liftIO $ putStrLn "" -- end space
 
-  minimas %= M.adjust (second (+1)) dInfo -- +1 visits
+  minima %= M.adjust (second (+1)) dInfo -- +1 visits
   return ()
 
 --------------
