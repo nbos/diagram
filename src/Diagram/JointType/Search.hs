@@ -52,7 +52,7 @@ import qualified Diagram.JointType.Evolution as ES
 
 import Diagram.Util
 
-type SearchT m = StateT (SearchState (PrimState m)) m
+type SearchT m = StateT (SearchState (PrimState m)) (RandT StdGen m)
 data SearchState s = SearchState
   { _initsCount  :: !Int
   , _minima      :: !(Map Double (JointType, Count))
@@ -72,6 +72,9 @@ allJointCIs = view (evoState.ES.jointCIs)
 getBest :: SearchState s -> (Double, JointType)
 getBest = minima `views` (fmap fst . M.findMin)
 
+jointType :: SearchState s -> JointType
+jointType = evoState `views` ES.jointType
+
 -----------
 -- ENTRY --
 -----------
@@ -84,10 +87,9 @@ hillClimbN num m bigN dly ns allCIs = do
   let jtx = Jts.sized $ Jts.doubleIndex m allCIs
   (jt, jtCIs) <- genRandom m jtx
   est <- ES.init_ m bigN dly ns allCIs (jt,jtCIs)
-  let sst = SearchState 1 M.empty HM.empty est jtx
-  evalStateT go sst
+  evalStateT go $ SearchState 1 M.empty HM.empty est jtx
   where
-    go :: SearchT (RandT StdGen m) (Double, JointType)
+    go :: SearchT m (Double, JointType)
     go = do
       hillClimbMemo
       i <- use initsCount
@@ -113,69 +115,68 @@ genRandom m jtx = do
 -- HILL-CLIMBING --
 -------------------
 
--- | Return current joint type with a short hash identifier
-namedState :: (MonadIO m, PrimMonad m) =>
-              SearchT (RandT StdGen m) (String, JointType)
-namedState = toFst shortHashStr <$> evoState `uses` ES.jointType
-
 -- | Hill-climb from the current state. Return final state.
-hillClimb :: (MonadIO m, PrimMonad m) =>
-             SearchT (RandT StdGen m) (Double, JointType, CIs)
-hillClimb = untilJustM (namedState >>= uc step)
+hillClimb :: (MonadIO m, PrimMonad m) => SearchT m (Double, JointType, CIs)
+hillClimb = untilJustM step
 
 -- | Given the run's current JointType and its shortened hash, take a
 -- hillClimb step if there is a mutation with negative loss, else end
 -- run, recording the minimum reached and return it as Just.
-step :: (MonadIO m, PrimMonad m) => String -> JointType ->
-        SearchT (RandT StdGen m) (Maybe (Double, JointType, CIs))
-step h jt@(JT u0 u1) = do
+step :: (MonadIO m, PrimMonad m) => SearchT m (Maybe (Double, JointType, CIs))
+step = do
+  jt@(JT u0 u1) <- gets jointType
   (ddInfo, me@(ME mut _ _ _ _)) <- evoState `uses` ES.bestMut
 
   if ddInfo <= 0
-    then do -- step case
-      liftIO $ putStr $ "" ++ gray ++ h ++ reset ++ " "
-      liftIO $ putStr $ printf "%-22s" (pShowMut mut)
-      liftIO $ putStr $ printf "%-10.3e" ddInfo
-      mutJts <- flip TS.jointsOfMut mut =<< use (evoState.ES.typeState)
-      printSomeJoints 60 mutJts
 
-      zoom evoState (ES.pushMut me) -- PUSH MUT --
-      jt' <- evoState `uses` ES.jointType
-      visited %= HM.insert jt (Right jt')
-      return Nothing
+    then do -- step case
+    let h = shortHashStr jt
+    liftIO $ putStr $ "" ++ gray ++ h ++ reset ++ " "
+    liftIO $ putStr $ printf "%-22s" (pShowMut mut)
+    liftIO $ putStr $ printf "%-10.3e" ddInfo
+    mutJts <- flip TS.jointsOfMut mut =<< use (evoState.ES.typeState)
+    printSomeJoints 60 mutJts
+
+    zoom evoState (ES.pushMut me) -- APPLY MUT --
+
+    jt' <- gets jointType -- new joint type
+    visited %= HM.insert jt (Right jt')
+    return Nothing -- signals to continue
 
     else do -- end case
-      liftIO $ putStr $ "Minimal type achieved [" ++ h ++ "]. Delta is "
-      dInfo <- evoState `uses` ES.getIntroInfo
-      liftIO $ putStrLn $ pShow dInfo ++ "."
+    let h = shortHashStr jt
+    liftIO $ putStr $ "Minimal type achieved [" ++ h ++ "]. Delta is "
+    dInfo <- evoState `uses` ES.getIntroInfo
+    liftIO $ putStrLn $ pShow dInfo ++ "."
 
-      m <- gets numSymbols
-      liftIO $ putStrLn $ "( 0x" ++ UT.toHex m u0
-      liftIO $ putStrLn $ ", 0x" ++ UT.toHex m u1 ++ " )"
-      typJtsL <- use (evoState.ES.typeState) >>= TS.toJoints
-      let typJts = M.fromList $ fmap (,()) typJtsL
-      printSomeJoints 999 typJts
-      liftIO $ putStrLn "" -- end space
+    m <- gets numSymbols
+    liftIO $ putStrLn $ "( 0x" ++ UT.toHex m u0
+    liftIO $ putStrLn $ ", 0x" ++ UT.toHex m u1 ++ " )"
+    typJtsL <- use (evoState.ES.typeState) >>= TS.toJoints
+    let typJts = M.fromList $ fmap (,()) typJtsL
+    printSomeJoints 999 typJts
+    liftIO $ putStrLn ""
 
-      visited %= HM.insert jt (Left dInfo)
-      minima %= M.insert dInfo (jt, 1)
-      Just . (dInfo, jt,) -- end
-        <$> use (evoState.ES.typeCIs)
+    visited %= HM.insert jt (Left dInfo)
+    minima %= M.insert dInfo (jt, 1)
+    Just . (dInfo, jt,) -- signals end
+      <$> use (evoState.ES.typeCIs)
 
 -- | Hill-climb from the current state, but cancel run if visiting a
 -- state that was already visited previously.
-hillClimbMemo :: (MonadIO m, PrimMonad m) => SearchT (RandT StdGen m) ()
+hillClimbMemo :: (MonadIO m, PrimMonad m) => SearchT m ()
 hillClimbMemo = do
-  (h, jt) <- namedState
+  jt <- gets jointType
   (visited `uses` HM.lookup jt >>=) $ \case
-    Just next -> procStateCollision h next -- interrupt/ends
-    Nothing -> (step h jt >>=) $ \case
+    Just next -> procStateCollision next -- interrupt/ends
+    Nothing -> (step >>=) $ \case
       Nothing -> hillClimbMemo -- continue
       Just _  -> return () -- end
 
-procStateCollision :: (MonadIO m, PrimMonad m) => String ->
-                      Either Double JointType -> SearchT (RandT StdGen m) ()
-procStateCollision h entry = do
+procStateCollision :: (MonadIO m, PrimMonad m) =>
+                      Either Double JointType -> SearchT m ()
+procStateCollision entry = do
+  h <- gets (shortHashStr . jointType)
   liftIO $ putStr $ "" ++ yellow ++ h ++ reset ++ " "
   liftIO $ putStr $ "State already visited, ends at ["
   (endHash, dInfo) <- case entry of
@@ -200,8 +201,7 @@ procStateCollision h entry = do
 
 -- | Given a char width, print some joints in reverse order of counts
 -- (most significant first). Use allCIs index from ES to get counts.
-printSomeJoints :: (MonadIO m, PrimMonad m) =>
-                   Int -> Joints b -> SearchT (RandT StdGen m) ()
+printSomeJoints :: (MonadIO m, PrimMonad m) => Int -> Joints b -> SearchT m ()
 printSomeJoints qty jts = do
   allCIs <- gets allJointCIs
   liftIO $ putStrLn $ showSomeJoints qty $
