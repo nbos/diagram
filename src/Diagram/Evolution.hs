@@ -74,13 +74,12 @@ import Diagram.Util
 type EvolutionT m = StateT (EvolutionState (PrimState m)) m
 -- | Evolution state of a JointType in a given string
 data EvolutionState s = ES
-  -- string state (static)
-  { _string     :: !(StringState s) -- string + info (read only)
-  , _stepNumber :: !Int -- number of steps taken (mutations applied) (debug)
-  , _typeState  :: !(TypeState s) -- sym entries :: [(mem, coIn, deps, coOut)]
-  , _typeCIs    :: !CIs -- current joint type CIs
+  { _stepNumber :: !Int -- number of steps taken (mutations applied) (debug)
   , _jointCount :: !Int -- nm (total, dnm)
-  , _mutBooks :: !(MutBooks s) } -- indexed mutations
+  , _typeCIs    :: !CIs -- current joint type CIs
+  , _mutBooks   :: !(MutBooks s) -- indexed mutations
+  , _typeState  :: !(TypeState s) -- sym entries :: [(mem, coIn, deps, coOut)]
+  , _string     :: !(StringState s) } -- string + info (read only)
 makeLenses ''EvolutionState
 
 -- GETTERS --
@@ -136,7 +135,7 @@ bestMut = MB.findMinLoss <$> numSymbols -- m
                          <*> view mutBooks -- books
 
 ddInformation :: EvolutionState s -> MutEntry -> Double
-ddInformation st@(ES ss _ _ memCIs nm _) (ME mut _ ddns dnm _) =
+ddInformation st@(ES _ nm memCIs _ _ ss) (ME mut _ ddns dnm _) =
   let m = ss^.SS.numSymbols
       bigN = ss^.SS.stringLen
       ils = getMutCountIntervals st $ fromCounts ddns
@@ -146,7 +145,7 @@ ddInformation st@(ES ss _ _ memCIs nm _) (ME mut _ ddns dnm _) =
 -- | Return the updated count-intervals of symbols whose counts are
 -- affected by a mut, given the delta-delta-symbol-counts of the mut
 getMutCountIntervals :: EvolutionState s -> IntMap Int -> [(Count,Count)]
-getMutCountIntervals (ES ss _ _ (CIs _ (Counts ndns) _ _) _ _) ddns =
+getMutCountIntervals (ES _ _ (CIs _ (Counts ndns) _ _) _ _ ss) ddns =
   IM.elems $ IM.mergeWithKey (Just .:. f)
   (const IM.empty) (IM.mapWithKey $ flip f 0)
   ndns ddns
@@ -386,7 +385,7 @@ init ss jt = init_ ss (jt, memJointCIs)
 -- same parameters `m`, `bigN`, the string, counts, and CIs index
 reinit :: (PrimMonad m, MonadIO m) => (JointType, Joints CIs) ->
           EvolutionState (PrimState m) -> m (EvolutionState (PrimState m))
-reinit (jt, memJointCIs) (ES ss _ _ _ _ _) = do
+reinit (jt, memJointCIs) (ES _ _ _ _ _ ss) = do
   init_ ss (jt, memJointCIs)
 
 -- | Construct a new EvolutionState given a joint type and its member
@@ -417,12 +416,12 @@ init_ ss (jt, memJointCIs) = do
         cisByMut (unCor corByMut)
 
   books <- MB.fromList m $ M.elems es
-  return $ ES { _string     = ss
-              , _stepNumber = 0
-              , _typeState  = tst
-              , _typeCIs    = memCIs
+  return $ ES { _stepNumber = 0
               , _jointCount = nm
-              , _mutBooks   = books }
+              , _typeCIs    = memCIs
+              , _mutBooks   = books
+              , _typeState  = tst
+              , _string     = ss }
   where
     m = ss^.SS.numSymbols
     allCIs = ss^.SS.jointCIs
@@ -475,9 +474,9 @@ fromListWithM f = foldM g M.empty
 -----------
 
 validate :: (PrimMonad m, MonadIO m) => EvolutionState (PrimState m) -> m ()
-validate (ES ss _ tst memCIs nm books) = do
+validate (ES _ nm memCIs books tst ss) = do
   st' <- init ss jt
-  let ES _ _ tst' memCIs' nm' books' = st'
+  let ES _ nm' memCIs' books' tst' _ = st'
 
   unless (nm == nm') $
     err'' "joint counts (total)" (nm, nm')

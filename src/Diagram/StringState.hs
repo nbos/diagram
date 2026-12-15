@@ -3,6 +3,7 @@
 {-# LANGUAGE TupleSections #-}
 module Diagram.StringState (module Diagram.StringState) where
 
+import System.IO
 import Control.Lens
 import Control.Monad.State.Strict
 
@@ -11,6 +12,8 @@ import qualified Data.Vector.Unboxed as U
 
 import Streaming
 import qualified Streaming.Prelude as S
+import qualified Streaming.ByteString as Q
+
 import Diagram.Streaming ()
 import Diagram.Primitive
 import Diagram.Progress
@@ -31,6 +34,10 @@ data StringState s = ES
   , _jointCIs   :: !(Joints CIs) -- jts
   , _doubly     :: !(Doubly s) } -- dly
 makeLenses ''StringState
+
+fromHandle :: (MonadIO m, PrimMonad m) => Handle -> m (StringState (PrimState m))
+fromHandle h = flip fromBytes bs . fromInteger @Int =<< liftIO (hFileSize h)
+  where bs = Q.unpack $ Q.fromHandle h
 
 -- | Construction from bytes given the number of bytes (N)
 fromBytes :: (MonadIO m, PrimMonad m) => Int -> Stream (Of Word8) m r ->

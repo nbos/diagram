@@ -2,31 +2,6 @@
 module Diagram (module Diagram) where
 
 import System.IO
-    ( BufferMode(NoBuffering),
-      IOMode(ReadMode),
-      hSetBuffering,
-      stdout,
-      openFile,
-      hFileSize )
-import qualified Options.Applicative as Opts
-import Options.Applicative
-    ( Parser,
-      argument,
-      metavar,
-      help,
-      optional,
-      option,
-      auto,
-      long,
-      short,
-      execParser,
-      info,
-      (<**>),
-      helper,
-      fullDesc,
-      progDesc,
-      header )
-
 import qualified System.Random as R
 
 import Control.Monad
@@ -35,12 +10,11 @@ import Control.Monad.Random.Class (MonadRandom(getRandom))
 import Control.Monad.State.Strict
 
 import Data.Word (Word64)
-import qualified Streaming.ByteString as Q
+import Options.Applicative
+import qualified Options.Applicative as Opts
 
-import qualified Diagram.StringState as SS
 import qualified Diagram.Search as Search
-
-import Diagram.Progress (withPB)
+import qualified Diagram.StringState as SS
 
 data Options = Options
   { optFilename :: !FilePath
@@ -76,16 +50,7 @@ main = do
   let stdGen = R.mkStdGen64 seed
   putStr "Using seed: " >> print seed
 
-  -- read file
-  h <- openFile (optFilename opts) ReadMode
-  bigN <- fromInteger @Int <$> hFileSize h
-  ss <- SS.fromBytes bigN $
-        withPB bigN "Gathering joint counts and positions in the string" $
-        Q.unpack $ Q.fromHandle h
-
-  -- str <- D.toList dly
-  -- putStrLn "String: " >> print str
-  -- putStrLn ""
+  ss <- SS.fromHandle =<< openFile (optFilename opts) ReadMode
 
   void $ flip evalRandT stdGen $ do -- go
     Search.init ss >>= runStateT (forever Search.rerun)
