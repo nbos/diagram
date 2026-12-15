@@ -36,6 +36,8 @@ import Diagram.Primitive (PrimMonad(..))
 import Diagram.Information (ilog)
 import Diagram.Pretty
 
+import Diagram.Welford (Welford)
+import qualified Diagram.Welford as G
 import qualified Diagram.UnionType as UT
 import Diagram.JointType (JointType(JT))
 import qualified Diagram.JointType as JT
@@ -55,8 +57,9 @@ import qualified Diagram.Evolution.TypeState as TS
 import Diagram.Util
 
 type SearchT m = StateT (SearchState (PrimState m)) m
-data SearchState s = SearchState
+data SearchState s = SS
   { _best        :: !(Double, JointType, CIs)
+  , _distr       :: !(Welford)
   , _minima      :: !(Map Double (JointType, Count))
   , _visited     :: !(HashMap JointType (Either Double JointType))
   , _jointsIndex :: !(Joints2S CIs) -- two-way sized index for rand gen
@@ -77,6 +80,17 @@ getBest = minima `views` (fmap fst . M.findMin)
 jointType :: SearchState s -> JointType
 jointType = evoState `views` ES.jointType
 
+-- | Modeling the distribution of minima scores as a Gaussian, we
+-- truncate the PDF at the minimum (best) dInfo, take the mean of this
+-- left tail with a P=1/n, we produce an estimation of the value of
+-- going for another run. We can use the expectedImprovement after a
+-- certain number of initial runs to mark a standard effort to follow
+-- for all other introductions of the run.
+expectedImprovement :: SearchState s -> Double
+expectedImprovement (SS (b,_,_) g _ _ _ _) = betterProb * betterExpVal
+  where betterExpVal = G.rightTruncatedMean b g
+        betterProb = recip $ fromIntegral (g^.G.weight)
+
 -----------
 -- ENTRY --
 -----------
@@ -85,10 +99,9 @@ jointType = evoState `views` ES.jointType
 -- the empty/bottom type.
 init :: (PrimMonad m, MonadIO m) =>
         StringState (PrimState m) -> m (SearchState (PrimState m))
-init ss =
-  SearchState best0 M.empty HM.empty jtx
-    <$> ES.init_ ss (JT.bot, M.empty)
-    >>= execStateT hillClimb
+init ss = SS best0 G.empty M.empty HM.empty jtx
+          <$> ES.init_ ss (JT.bot, M.empty)
+          >>= execStateT hillClimb
   where
     m = ss^.SS.numSymbols
     allCIs = ss^.SS.jointCIs
@@ -162,10 +175,12 @@ step = do
     printSomeJoints 999 typJts
     liftIO $ putStrLn ""
 
-    visited %= HM.insert jt (Left dInfo)
-    minima %= M.insert dInfo (jt, 1)
     res <- (dInfo, jt,) <$> use (evoState.ES.typeCIs)
     whenM ((best._1) `uses` (> dInfo)) $ best .= res
+    distr %= G.push dInfo
+    minima %= M.insert dInfo (jt, 1)
+    visited %= HM.insert jt (Left dInfo)
+
     return $ Just res -- signals end
 
 -- | Hill-climb from the current state, but cancel run if visiting a
@@ -198,6 +213,7 @@ procStateCollision entry = do
   liftIO $ putStrLn $ pShow dInfo ++ "."
   liftIO $ putStrLn "" -- end space
 
+  distr %= G.push dInfo
   minima %= M.adjust (second (+1)) dInfo -- +1 visits
   return ()
 

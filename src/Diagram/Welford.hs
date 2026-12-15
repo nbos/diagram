@@ -6,13 +6,16 @@ import Control.Lens
 import qualified Numeric.SpecFunctions as Spec
 
 data Welford = W
-  { _count :: !Int
-  , _mean  :: !Double
-  , _bigM2 :: !Double }
+  { _weight :: !Int
+  , _mean   :: !Double
+  , _bigM2  :: !Double }
   deriving (Show, Eq, Ord)
 makeLenses ''Welford
 
 -- CONSTRUCTION --
+
+empty :: Welford
+empty = W 0 0 0.0
 
 singleton :: Double -> Welford
 singleton x = W 1 x 0.0
