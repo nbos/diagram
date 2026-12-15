@@ -21,7 +21,7 @@ import qualified Data.IntSet as IS
 
 import Diagram.Primitive
 
-import Diagram.String
+import Diagram.Sym
 import Diagram.Joints (Joints,Joints2S(J2S))
 import qualified Diagram.UnionType as UT
 import Diagram.JointType (JointType(..))

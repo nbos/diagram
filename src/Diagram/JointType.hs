@@ -22,7 +22,7 @@ import qualified Codec.Arithmetic.Variety.BitVec as BV
 import Diagram.Primitive
 import Diagram.Information
 
-import Diagram.String
+import Diagram.Sym
 import Diagram.Joints (Joints)
 import qualified Diagram.Joints as Jts
 import Diagram.UnionType (UnionType(..))

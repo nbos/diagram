@@ -11,7 +11,7 @@ import Control.Lens hiding (both,last1,Index,(:>))
 import Data.IntSet (IntSet)
 import qualified Data.IntSet as IS
 
-import Diagram.String
+import Diagram.Sym
 import Diagram.Evolution.Mutation (Mutation(..))
 
 data SymEntry = SE

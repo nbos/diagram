@@ -18,10 +18,11 @@ import Data.Bifunctor
 import Data.IntMap (IntMap)
 import qualified Data.IntMap as IM
 
+import Diagram.Sym
 import Diagram.Counts
-import Diagram.String
 import Diagram.Primitive (PrimMonad(..))
 
+import Diagram.Doubly (Doubly)
 import Diagram.JointType (JointType(..))
 import qualified Diagram.JointType as JT
 import qualified Diagram.UnionType as UT

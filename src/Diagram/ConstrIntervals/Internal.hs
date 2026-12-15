@@ -19,14 +19,14 @@ import qualified Data.IntMap as IM
 import Streaming (Of(..), Stream)
 import qualified Streaming.Prelude as S
 
+import Diagram.Sym
 import Diagram.Counts
-import Diagram.String
 import Diagram.Primitive (PrimMonad(..))
 import Diagram.Pretty (pShow)
 
+import Diagram.Doubly (Doubly, Index)
 import Diagram.JointType (JointType(..))
 import qualified Diagram.JointType as JT
-
 import Diagram.ConstrInterval (CI(..))
 import qualified Diagram.ConstrInterval as CI
 
@@ -50,7 +50,7 @@ makeLenses ''CIs
 instance Show CIs where
   showsPrec :: Int -> CIs -> ShowS
   showsPrec p cis@(CIs jt ns bhd btl)
-    | cis == empty = showString "empty"
+    | cis == empty = showString "empty" -- shorter
     | otherwise = showParen (p >= 11) $
                   showString "CIs {"
                   . showString "_jointType = " . showsPrec 0 jt

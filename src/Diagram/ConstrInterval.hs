@@ -11,9 +11,10 @@ import qualified Streaming.Prelude as S
 import qualified Data.List as L
 import qualified Data.IntMap.Strict as IM
 
+import Diagram.Sym
 import Diagram.Counts
-import Diagram.String
 import Diagram.Primitive
+import Diagram.Doubly (Doubly, Index)
 import qualified Diagram.Doubly as D
 
 import Diagram.Util

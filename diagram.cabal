@@ -59,17 +59,20 @@ executable diagram
 
     -- Modules included in this executable, other than Main.
     other-modules:    Diagram
+                      Diagram.Sym
                       Diagram.Model
                       Diagram.Model.Information
 
                       Diagram.Counts
                       Diagram.Pretty
-                      Diagram.String
                       Diagram.Simple
                       Diagram.Joints
                       Diagram.Random
-                      Diagram.Doubly
                       Diagram.Search
+
+                      Diagram.Doubly
+                      Diagram.Doubly.Internal
+
                       Diagram.Dynamic
                       Diagram.Welford
                       Diagram.Progress

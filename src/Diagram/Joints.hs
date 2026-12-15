@@ -13,10 +13,9 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.IntMap (IntMap)
 import qualified Data.IntMap as IM
-
 import qualified Data.Vector.Mutable as MV
 
-import Diagram.String
+import Diagram.Sym
 
 -- | Count and location of each candidate/joint symbol in the string
 type Joints a = Map (Sym,Sym) a

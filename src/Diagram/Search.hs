@@ -30,17 +30,17 @@ import Data.HashMap.Strict (HashMap)
 import qualified Data.HashMap.Strict as HM
 import qualified Data.Vector.Unboxed as U
 
+import Diagram.Sym
 import Diagram.Counts
-import Diagram.String
 import Diagram.Primitive (PrimMonad(..))
 import Diagram.Information (ilog)
 import Diagram.Pretty
 
+import Diagram.Doubly (Doubly)
 import qualified Diagram.UnionType as UT
 import Diagram.JointType (JointType(JT))
 import qualified Diagram.JointType as JT
 import qualified Diagram.JointType.Random as JT
-
 import Diagram.Joints (Joints, Joints2S)
 import qualified Diagram.Joints as Jts
 import Diagram.ConstrIntervals.Internal (CIs)

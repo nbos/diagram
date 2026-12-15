@@ -32,22 +32,24 @@ import qualified Data.Vector.Unboxed as U
 import Streaming
 import qualified Streaming.Prelude as S
 
+import Diagram.Sym
 import Diagram.Counts
 import Diagram.Primitive (PrimMonad(..))
-import Diagram.Pretty
 import Diagram.Progress
+import Diagram.Pretty
+
+import Diagram.Doubly (Doubly)
+import qualified Diagram.Doubly as D
+import Diagram.Information (logFact)
 
 import Diagram.Joints (Joints)
 import Diagram.JointType (JointType)
 import qualified Diagram.JointType as JT
-import Diagram.String
 import qualified Diagram.ConstrInterval as CI
 import Diagram.ConstrInterval (CI)
 import Diagram.ConstrIntervals (CIs(CIs))
 import qualified Diagram.ConstrIntervals as CIs
-import qualified Diagram.Doubly as D
 
-import Diagram.Information (logFact)
 import qualified Diagram.Evolution.Information as Info
 import Diagram.Evolution.Mutation (Mutation(..), MutType(..))
 import qualified Diagram.Evolution.Mutation as Mut

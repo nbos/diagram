@@ -14,7 +14,7 @@ import qualified Data.Vector.Generic.Mutable as MV
 import Streaming
 import qualified Streaming.Prelude as S
 
-import Diagram.String
+import Diagram.Sym
 import Diagram.Counts
 import qualified Diagram.UnionType as UT
 import Diagram.JointType (JointType(JT))

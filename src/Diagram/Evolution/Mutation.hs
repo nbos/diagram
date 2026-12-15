@@ -1,6 +1,6 @@
 module Diagram.Evolution.Mutation (module Diagram.Evolution.Mutation) where
 
-import Diagram.String
+import Diagram.Sym
 import Diagram.JointType (JointType)
 import qualified Diagram.JointType as JT
 

@@ -24,13 +24,13 @@ import qualified Data.IntMap.Strict as IM
 import qualified Data.Vector as V
 import qualified Data.Vector.Mutable as MV
 
+import Diagram.Sym
 import Diagram.Pretty
 import Diagram.Primitive
 
 import Diagram.Joints (Joints)
 import qualified Diagram.UnionType as UT
 import Diagram.JointType (JointType(JT))
-import Diagram.String
 
 import Diagram.Evolution.Mutation (Mutation(..))
 import qualified Diagram.Evolution.Mutation as Mut

@@ -11,8 +11,8 @@ import Control.Lens hiding (both,last1,Index,(:>),index)
 import Data.Maybe
 import qualified Data.IntMap.Strict as IM
 
+import Diagram.Sym
 import Diagram.Counts
-import Diagram.String
 import qualified Diagram.Simple as Simple
 import Diagram.Pretty
 

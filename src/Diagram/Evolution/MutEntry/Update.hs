@@ -13,10 +13,11 @@ import qualified Data.IntMap.Strict as IM
 import Data.List.NonEmpty (NonEmpty(..),(<|))
 import qualified Data.List.NonEmpty as NE
 
+import Diagram.Sym
 import Diagram.Counts
-import Diagram.String
 import Diagram.Primitive (PrimMonad(..))
 
+import Diagram.Doubly (Doubly,Index)
 import qualified Diagram.Doubly as D
 import qualified Diagram.UnionType as UT
 import qualified Diagram.JointType as JT

@@ -21,10 +21,11 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import qualified Data.IntMap.Strict as IM
 
+import Diagram.Sym
 import Diagram.Counts
-import Diagram.String
 import Diagram.Primitive
 
+import Diagram.Doubly (Doubly, Index)
 import qualified Diagram.Doubly as D
 import Diagram.ConstrInterval(CI(..),Len)
 import qualified Diagram.ConstrInterval as CI
