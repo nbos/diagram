@@ -32,6 +32,7 @@ import qualified System.Random as R
 import Control.Monad
 import Control.Monad.Trans.Random.Lazy (evalRand,evalRandT)
 import Control.Monad.Random.Class (MonadRandom(getRandom))
+import Control.Monad.State.Strict
 
 import Data.Word (Word64)
 import qualified Data.Vector.Unboxed as U
@@ -43,7 +44,7 @@ import Diagram.Streaming ()
 
 import qualified Diagram.Doubly as D
 import qualified Diagram.ConstrIntervals.Internal as CIs
-import Diagram.JointType.Search
+import qualified Diagram.JointType.Search as Search
 
 import Diagram.Progress (withPB)
 
@@ -101,6 +102,6 @@ main = do
   -- putStrLn ""
 
   let m = 256 :: Int
-
-  void $ flip evalRandT stdGen $ -- go
-    hillClimbN 10 m bigN dly ns allCIs
+  void $ flip evalRandT stdGen $ do -- go
+    Search.init m bigN dly ns allCIs
+    >>= runStateT (forever Search.rerun)

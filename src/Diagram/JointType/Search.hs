@@ -34,10 +34,12 @@ import qualified Data.Vector.Unboxed as U
 import Diagram.Counts
 import Diagram.String
 import Diagram.Primitive (PrimMonad(..))
+import Diagram.Information (ilog)
 import Diagram.Pretty
 
 import qualified Diagram.UnionType as UT
 import Diagram.JointType (JointType(JT))
+import qualified Diagram.JointType as JT
 import qualified Diagram.JointType.Random as JT
 
 import Diagram.Joints (Joints, Joints2S)
@@ -45,20 +47,20 @@ import qualified Diagram.Joints as Jts
 import Diagram.ConstrIntervals.Internal (CIs)
 import qualified Diagram.ConstrIntervals.Internal as CIs
 
-import Diagram.JointType.Evolution.MutEntry (MutEntry(ME))
-import qualified Diagram.JointType.Evolution.TypeState as TS
 import Diagram.JointType.Evolution (EvolutionState)
 import qualified Diagram.JointType.Evolution as ES
+import Diagram.JointType.Evolution.MutEntry (MutEntry(ME))
+import qualified Diagram.JointType.Evolution.TypeState as TS
 
 import Diagram.Util
 
-type SearchT m = StateT (SearchState (PrimState m)) (RandT StdGen m)
+type SearchT m = StateT (SearchState (PrimState m)) m
 data SearchState s = SearchState
-  { _initsCount  :: !Int
+  { _best        :: !(Double, JointType, CIs)
   , _minima      :: !(Map Double (JointType, Count))
   , _visited     :: !(HashMap JointType (Either Double JointType))
-  , _evoState    :: !(EvolutionState s)
-  , _jointsIndex :: !(Joints2S CIs) } -- two-way sized index for rand gen
+  , _jointsIndex :: !(Joints2S CIs) -- two-way sized index for rand gen
+  , _evoState    :: !(EvolutionState s) }
 makeLenses ''SearchState
 
 -- GETTERS --
@@ -79,37 +81,38 @@ jointType = evoState `views` ES.jointType
 -- ENTRY --
 -----------
 
--- | Given parameters, run hill-climbing NUM times, return the best type
-hillClimbN :: forall m. (PrimMonad m, MonadIO m) => Int -> Int -> Int ->
-              Doubly (PrimState m) -> U.Vector Int -> Joints CIs ->
-              RandT StdGen m (Double, JointType)
-hillClimbN num m bigN dly ns allCIs = do
-  let jtx = Jts.sized $ Jts.doubleIndex m allCIs
-  (jt, jtCIs) <- genRandom m jtx
-  est <- ES.init_ m bigN dly ns allCIs (jt,jtCIs)
-  evalStateT go $ SearchState 1 M.empty HM.empty est jtx
+-- | Construct a new search state and run hill climbing starting from
+-- the empty/bottom type.
+init :: (PrimMonad m, MonadIO m) => Int -> Int -> Doubly (PrimState m) ->
+        U.Vector Int -> Joints CIs -> m (SearchState (PrimState m))
+init m bigN dly ns allCIs =
+  SearchState best0 M.empty HM.empty jtx
+    <$> ES.init_ m bigN dly ns allCIs (JT.bot, M.empty)
+    >>= execStateT hillClimb
   where
-    go :: SearchT m (Double, JointType)
-    go = do
-      hillClimbMemo
-      i <- use initsCount
-      if i < num then do initsCount += 1 -- step
-                         jtx <- use jointsIndex
-                         (jt, jtCIs) <- lift $ genRandom m jtx
-                         evoState %== ES.reinit (jt, jtCIs)
-                         go
-        else
-        minima `uses` (fmap fst . M.findMin) -- end
+    jtx = Jts.sized (Jts.doubleIndex m allCIs)
+    loss0 = 2*ilog m -- (positive)
+    best0 = (loss0, JT.bot, CIs.empty)
+
+rerun :: (PrimMonad m, MonadIO m) => SearchT (RandT StdGen m) ()
+rerun = do (evoState %==) . ES.reinit =<< genRandom
+           hillClimbMemo
 
 -- | Generate a random JointType and announce to stdout
-genRandom :: (PrimMonad m, MonadIO m) => Int -> Joints2S a ->
-             RandT StdGen m (JointType, Joints a)
-genRandom m jtx = do
+genRandom :: (PrimMonad m, MonadIO m) =>
+             SearchT (RandT StdGen m) (JointType, Joints CIs)
+genRandom = do
+  m <- gets numSymbols
+  jtx <- use jointsIndex
   res@(jt@(JT u0 u1), _) <- JT.genRandom jtx
   liftIO $ putStrLn $ "Generated random type [" ++ shortHashStr jt ++ "]:"
   liftIO $ putStrLn $ "( 0x" ++ UT.toHex m u0
   liftIO $ putStrLn $ ", 0x" ++ UT.toHex m u1 ++ " )"
   return res
+
+-- | Return the empty type
+genEmpty :: Monad m => m (JointType, Joints CIs)
+genEmpty = return (JT.bot, M.empty)
 
 -------------------
 -- HILL-CLIMBING --
@@ -159,8 +162,9 @@ step = do
 
     visited %= HM.insert jt (Left dInfo)
     minima %= M.insert dInfo (jt, 1)
-    Just . (dInfo, jt,) -- signals end
-      <$> use (evoState.ES.typeCIs)
+    res <- (dInfo, jt,) <$> use (evoState.ES.typeCIs)
+    whenM ((best._1) `uses` (> dInfo)) $ best .= res
+    return $ Just res -- signals end
 
 -- | Hill-climb from the current state, but cancel run if visiting a
 -- state that was already visited previously.
@@ -211,9 +215,9 @@ printSomeJoints qty jts = do
 -- NOTE: only for Syms < 256
 showSomeJoints :: Int -> [(Sym, Sym)] -> String
 showSomeJoints width ss
-  | width < 5 = pad (if null ss && width >= 2 then gray ++ "[]" ++ reset
-                     else gray ++ take width "[...]" ++ reset)
-  | otherwise = pad (gray ++ '[':reset ++ go "" (width - 1) ss)
+  | width < 5 = if null ss && width >= 2 then gray ++ "[]" ++ reset
+                else gray ++ take width "[...]" ++ reset
+  | otherwise = gray ++ '[':reset ++ go "" (width - 1) ss
   where
     go :: String -> Int -> [(Sym,Sym)] -> String
     go _ _ [] = "]"
@@ -226,8 +230,7 @@ showSomeJoints width ss
         len = length sep + length str + 2
         str' = gray ++ '"':reset ++ str ++ gray ++ "\"" ++ reset
         sep' = gray ++ sep ++ reset
-
-    pad s = s ++ replicate (width - length s) ' '
+    -- pad s = s ++ replicate (width - length s) ' '
 
 showBytes :: [Word8] -> String
 showBytes = escapeChars . unpack . TE.decodeUtf8Lenient . BS.pack
