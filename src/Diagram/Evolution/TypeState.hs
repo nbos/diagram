@@ -3,8 +3,7 @@
 {-# LANGUAGE TypeApplications, TypeOperators #-}
 {-# LANGUAGE BangPatterns, LambdaCase, TupleSections #-}
 {-# LANGUAGE InstanceSigs #-}
-module Diagram.JointType.Evolution.TypeState
-  (module Diagram.JointType.Evolution.TypeState) where
+module Diagram.Evolution.TypeState (module Diagram.Evolution.TypeState) where
 
 import Debug.Trace
 
@@ -33,11 +32,11 @@ import qualified Diagram.UnionType as UT
 import Diagram.JointType (JointType(JT))
 import Diagram.String
 
-import Diagram.JointType.Evolution.Mutation (Mutation(..))
-import qualified Diagram.JointType.Evolution.Mutation as Mut
-import Diagram.JointType.Evolution.SymEntry ( SymEntry(..), coSymsIn,
-                                              coSymsOut, dependents, isMember )
-import qualified Diagram.JointType.Evolution.SymEntry as SE
+import Diagram.Evolution.Mutation (Mutation(..))
+import qualified Diagram.Evolution.Mutation as Mut
+import Diagram.Evolution.SymEntry ( SymEntry(..), coSymsIn,
+                                    coSymsOut, dependents, isMember )
+import qualified Diagram.Evolution.SymEntry as SE
 
 import Diagram.Util
 

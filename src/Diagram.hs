@@ -44,7 +44,7 @@ import Diagram.Streaming ()
 
 import qualified Diagram.Doubly as D
 import qualified Diagram.ConstrIntervals.Internal as CIs
-import qualified Diagram.JointType.Search as Search
+import qualified Diagram.Search as Search
 
 import Diagram.Progress (withPB)
 

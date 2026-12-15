@@ -69,25 +69,25 @@ executable diagram
                       Diagram.Joints
                       Diagram.Random
                       Diagram.Doubly
+                      Diagram.Search
                       Diagram.Dynamic
                       Diagram.Welford
                       Diagram.Progress
                       Diagram.Primitive
                       Diagram.Streaming
                       Diagram.UnionType
-
                       Diagram.JointType
                       Diagram.JointType.Random
-                      Diagram.JointType.Search
-                      Diagram.JointType.Evolution
-                      Diagram.JointType.Evolution.Mutation
-                      Diagram.JointType.Evolution.MutBooks
-                      Diagram.JointType.Evolution.SymEntry
-                      Diagram.JointType.Evolution.TypeState
-                      Diagram.JointType.Evolution.Correction
-                      Diagram.JointType.Evolution.Information
-                      Diagram.JointType.Evolution.MutEntry
-                      Diagram.JointType.Evolution.MutEntry.Update
+
+                      Diagram.Evolution
+                      Diagram.Evolution.Mutation
+                      Diagram.Evolution.MutBooks
+                      Diagram.Evolution.SymEntry
+                      Diagram.Evolution.TypeState
+                      Diagram.Evolution.Correction
+                      Diagram.Evolution.Information
+                      Diagram.Evolution.MutEntry
+                      Diagram.Evolution.MutEntry.Update
 
                       Diagram.Information
                       Diagram.ConstrInterval

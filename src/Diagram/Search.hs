@@ -3,8 +3,7 @@
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE TupleSections #-}
-
-module Diagram.JointType.Search (module Diagram.JointType.Search) where
+module Diagram.Search (module Diagram.Search) where
 
 import Prelude hiding (init)
 import System.Random (StdGen)
@@ -47,10 +46,10 @@ import qualified Diagram.Joints as Jts
 import Diagram.ConstrIntervals.Internal (CIs)
 import qualified Diagram.ConstrIntervals.Internal as CIs
 
-import Diagram.JointType.Evolution (EvolutionState)
-import qualified Diagram.JointType.Evolution as ES
-import Diagram.JointType.Evolution.MutEntry (MutEntry(ME))
-import qualified Diagram.JointType.Evolution.TypeState as TS
+import Diagram.Evolution (EvolutionState)
+import qualified Diagram.Evolution as ES
+import Diagram.Evolution.MutEntry (MutEntry(ME))
+import qualified Diagram.Evolution.TypeState as TS
 
 import Diagram.Util
 

@@ -11,8 +11,8 @@ import qualified Streaming.Prelude as S
 import Diagram.String
 import Diagram.JointType (JointType)
 import qualified Diagram.JointType as JT
-import Diagram.JointType.Evolution.Mutation (Mutation(..))
-import qualified Diagram.JointType.Evolution.Mutation as Mut
+import Diagram.Evolution.Mutation (Mutation(..))
+import qualified Diagram.Evolution.Mutation as Mut
 
 import Diagram.Util
 

@@ -1,9 +1,9 @@
-module Diagram.JointType.Evolution.Information
-  (module Diagram.JointType.Evolution.Information) where
+module Diagram.Evolution.Information
+  (module Diagram.Evolution.Information) where
 
 import Data.Tuple.Extra (both)
 import Diagram.Information (logFact, ilog)
-import Diagram.JointType.Evolution.Mutation (Mutation(..))
+import Diagram.Evolution.Mutation (Mutation(..))
 import Diagram.Util
 
 ----------------------

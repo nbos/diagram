@@ -4,8 +4,7 @@
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE TupleSections #-}
-
-module Diagram.JointType.Evolution (module Diagram.JointType.Evolution) where
+module Diagram.Evolution (module Diagram.Evolution) where
 
 import Prelude hiding (init)
 
@@ -49,19 +48,19 @@ import qualified Diagram.ConstrIntervals as CIs
 import qualified Diagram.Doubly as D
 
 import Diagram.Information (logFact)
-import qualified Diagram.JointType.Evolution.Information as Info
-import Diagram.JointType.Evolution.Mutation (Mutation(..), MutType(..))
-import qualified Diagram.JointType.Evolution.Mutation as Mut
-import Diagram.JointType.Evolution.Correction (Cor(..))
-import qualified Diagram.JointType.Evolution.Correction as Cor
-import Diagram.JointType.Evolution.TypeState (TypeState)
-import qualified Diagram.JointType.Evolution.TypeState as TS
-import Diagram.JointType.Evolution.MutEntry (MutEntry(..))
-import qualified Diagram.JointType.Evolution.MutEntry as ME
-import Diagram.JointType.Evolution.MutEntry.Update (Update(..))
-import qualified Diagram.JointType.Evolution.MutEntry.Update as MEU
-import Diagram.JointType.Evolution.MutBooks (MutBooks)
-import qualified Diagram.JointType.Evolution.MutBooks as MB
+import qualified Diagram.Evolution.Information as Info
+import Diagram.Evolution.Mutation (Mutation(..), MutType(..))
+import qualified Diagram.Evolution.Mutation as Mut
+import Diagram.Evolution.Correction (Cor(..))
+import qualified Diagram.Evolution.Correction as Cor
+import Diagram.Evolution.TypeState (TypeState)
+import qualified Diagram.Evolution.TypeState as TS
+import Diagram.Evolution.MutEntry (MutEntry(..))
+import qualified Diagram.Evolution.MutEntry as ME
+import Diagram.Evolution.MutEntry.Update (Update(..))
+import qualified Diagram.Evolution.MutEntry.Update as MEU
+import Diagram.Evolution.MutBooks (MutBooks)
+import qualified Diagram.Evolution.MutBooks as MB
 
 import Diagram.Util
 

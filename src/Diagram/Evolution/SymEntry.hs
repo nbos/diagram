@@ -4,9 +4,7 @@
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE TupleSections #-}
-
-module Diagram.JointType.Evolution.SymEntry
-  (module Diagram.JointType.Evolution.SymEntry) where
+module Diagram.Evolution.SymEntry (module Diagram.Evolution.SymEntry) where
 
 import Control.Lens hiding (both,last1,Index,(:>))
 
@@ -14,7 +12,7 @@ import Data.IntSet (IntSet)
 import qualified Data.IntSet as IS
 
 import Diagram.String
-import Diagram.JointType.Evolution.Mutation (Mutation(..))
+import Diagram.Evolution.Mutation (Mutation(..))
 
 data SymEntry = SE
   { _isMember   :: !Bool -- ^ True iff self is member of the union type
