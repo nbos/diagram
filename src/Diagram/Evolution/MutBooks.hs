@@ -24,7 +24,7 @@ import qualified Data.IntMap.Strict as IM
 import qualified Data.Vector.Mutable as MV
 
 import Diagram.Sym
-import Diagram.Counts
+import Diagram.Counts (Counts(..))
 import Diagram.Primitive (PrimMonad(..))
 
 import Diagram.Evolution.Mutation (Mutation(..))

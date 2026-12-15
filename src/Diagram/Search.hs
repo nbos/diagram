@@ -3,6 +3,7 @@
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE TupleSections #-}
+
 module Diagram.Search (module Diagram.Search) where
 
 import Prelude hiding (init)
@@ -28,7 +29,6 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.HashMap.Strict (HashMap)
 import qualified Data.HashMap.Strict as HM
-import qualified Data.Vector.Unboxed as U
 
 import Diagram.Sym
 import Diagram.Counts
@@ -36,7 +36,6 @@ import Diagram.Primitive (PrimMonad(..))
 import Diagram.Information (ilog)
 import Diagram.Pretty
 
-import Diagram.Doubly (Doubly)
 import qualified Diagram.UnionType as UT
 import Diagram.JointType (JointType(JT))
 import qualified Diagram.JointType as JT
@@ -46,6 +45,8 @@ import qualified Diagram.Joints as Jts
 import Diagram.ConstrIntervals.Internal (CIs)
 import qualified Diagram.ConstrIntervals.Internal as CIs
 
+import Diagram.StringState (StringState)
+import qualified Diagram.StringState as SS
 import Diagram.Evolution (EvolutionState)
 import qualified Diagram.Evolution as ES
 import Diagram.Evolution.MutEntry (MutEntry(ME))
@@ -68,7 +69,7 @@ numSymbols :: SearchState s -> Int
 numSymbols = evoState `views` ES.numSymbols
 
 allJointCIs :: SearchState s -> (Joints CIs)
-allJointCIs = view (evoState.ES.jointCIs)
+allJointCIs = view (evoState.ES.string.SS.jointCIs)
 
 getBest :: SearchState s -> (Double, JointType)
 getBest = minima `views` (fmap fst . M.findMin)
@@ -82,13 +83,15 @@ jointType = evoState `views` ES.jointType
 
 -- | Construct a new search state and run hill climbing starting from
 -- the empty/bottom type.
-init :: (PrimMonad m, MonadIO m) => Int -> Int -> Doubly (PrimState m) ->
-        U.Vector Int -> Joints CIs -> m (SearchState (PrimState m))
-init m bigN dly ns allCIs =
+init :: (PrimMonad m, MonadIO m) =>
+        StringState (PrimState m) -> m (SearchState (PrimState m))
+init ss =
   SearchState best0 M.empty HM.empty jtx
-    <$> ES.init_ m bigN dly ns allCIs (JT.bot, M.empty)
+    <$> ES.init_ ss (JT.bot, M.empty)
     >>= execStateT hillClimb
   where
+    m = ss^.SS.numSymbols
+    allCIs = ss^.SS.jointCIs
     jtx = Jts.sized (Jts.doubleIndex m allCIs)
     loss0 = 2*ilog m -- (positive)
     best0 = (loss0, JT.bot, CIs.empty)

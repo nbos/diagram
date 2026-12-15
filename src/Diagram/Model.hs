@@ -5,15 +5,10 @@ module Diagram.Model (module Diagram.Model) where
 import Control.Lens
 import Control.Monad.Primitive (PrimMonad,PrimState)
 
-import Data.Word (Word8)
-import qualified Data.Vector.Unboxed as U
-import Streaming
-
+import Diagram.Information
 import qualified Diagram.Dynamic as Dyn
-import qualified Diagram.Simple as Simple
 import Diagram.JointType (JointType)
 import qualified Diagram.JointType as JT
-import qualified Diagram.Model.Information as Info
 
 import Diagram.Util
 
@@ -27,20 +22,6 @@ makeLenses ''Model
 numSymbols :: Model s -> Int
 numSymbols = Dyn.length . _symCounts
 
-------------------
--- CONSTRUCTION --
-------------------
-
--- | Construction from bytes
-emptyFromAtoms :: PrimMonad m => Stream (Of Word8) m r ->
-                  m (Model (PrimState m), r)
-emptyFromAtoms ss = do
-  ts <- Dyn.new
-  (nv,r) <- Simple.countAtoms ss
-  let bigN = U.foldl' (+) 0 nv
-  ns <- Dyn.thaw nv
-  return (Model bigN ts ns, r)
-
 -------------
 -- METHODS --
 -------------
@@ -52,10 +33,61 @@ codeLenComponents :: PrimMonad m => Model (PrimState m) -> m [Int]
 codeLenComponents mdl@(Model bigN ts ns) = do
   dims <- JT.dims <<$>> Dyn.toList ts
   nsL <- Dyn.toList ns
-  return [ Info.mLen m
-         , Info.tsLen m dims
-         , Info.bigNLen bigN
-         , Info.nsLen m bigN
-         , Info.pLen bigN nsL ]
+  return [ mLen m
+         , tsLen m dims
+         , bigNLen bigN
+         , nsLen m bigN
+         , pLen bigN nsL ]
   where
     m = numSymbols mdl
+
+-----------------
+-- INFORMATION --
+-----------------
+
+-- m :: Symbol (type) count
+
+mLen :: Int -> Int
+mLen m = eliasCodeLen (m - 256)
+
+-- ts :: Types
+
+tLen :: Int -> (Int, Int) -> Int
+tLen m (a,b) = dimLen + choiceLen
+  where
+    dimLen = iLog2Ceil (a*b) -- as one number
+    choiceLen = ceiling $ lnum - ldenom -- as another number
+    lnum = 2 * logFact m
+    ldenom = logFact a + logFact (m-a)
+             + logFact b + logFact (m-b)
+
+tsLen :: Int -> [(Int,Int)] -> Int
+tsLen _ [] = 0
+tsLen m0 dims = sum $ zipWith tLen ms dims
+  where ms = scanl (\m (a,b) -> (a*b) + m) m0 (init dims)
+
+-- N :: Symbol (token) count
+
+bigNLen :: Int -> Int
+bigNLen = eliasCodeLen
+
+-- ns :: Counts
+
+nsLen :: Int -> Int -> Int
+nsLen = ceiling .: nsInfo
+
+nsInfo :: Int -> Int -> Double
+nsInfo m bigN = log2e * ( logFact (bigN + m - 1)
+                          - logFact (m - 1)
+                          - logFact bigN )
+
+-- p :: String Permutation
+
+pLen :: Int -> [Int] -> Int
+pLen = ceiling .: pInfo
+
+pInfo :: Int -> [Int] -> Double
+pInfo bigN ns
+  | bigN <= 1 = 0
+  | otherwise = log2e * ( logFact bigN
+                          - sum (logFact <$> ns) )

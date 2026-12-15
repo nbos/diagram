@@ -78,6 +78,9 @@ eval m bigN nm (a,b) (ME mut dnsLoss _ dnm _)
 -- CONSTRUCTION --
 ------------------
 
+-- TODO: turn all the (Sym -> Count) getters into batch getters since
+-- the counts are now in IntMaps (not vec)
+
 -- | Construct a mutation entry that needs no count correction.
 fromParams :: (Sym -> Count) -> Mutation -> CIs -> MutEntry
 fromParams n'Of mut cis = fromParamsWithDelta n'Of mut cis ddns

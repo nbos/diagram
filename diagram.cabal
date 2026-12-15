@@ -61,12 +61,11 @@ executable diagram
     other-modules:    Diagram
                       Diagram.Sym
                       Diagram.Model
-                      Diagram.Model.Information
 
-                      Diagram.Counts
                       Diagram.Pretty
                       Diagram.Simple
                       Diagram.Joints
+                      Diagram.Counts
                       Diagram.Random
                       Diagram.Search
 
@@ -93,6 +92,7 @@ executable diagram
                       Diagram.Evolution.MutEntry.Update
 
                       Diagram.Information
+                      Diagram.StringState
                       Diagram.ConstrInterval
                       Diagram.ConstrIntervals
                       Diagram.ConstrIntervals.Internal

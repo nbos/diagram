@@ -1,9 +1,19 @@
 {-# LANGUAGE InstanceSigs #-}
 module Diagram.Counts (module Diagram.Counts, Group(..)) where
 
+import Control.Monad.Primitive (PrimMonad)
+
+import Data.Word
 import Data.Group
 import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IM
+import qualified Data.Vector.Unboxed as U
+import qualified Data.Vector.Generic.Mutable as MV
+
+import Streaming
+import qualified Streaming.Prelude as S
+
+import Diagram.Sym
 
 type Count = Int
 newtype Counts = Counts { fromCounts :: IntMap Int } deriving (Show,Eq,Ord)
@@ -29,3 +39,32 @@ instance Group Counts where
 
   pow :: Integral x => Counts -> x -> Counts
   pow (Counts im) n = Counts $ fmap (^n) im
+
+------------------
+-- CONSTRUCTION --
+------------------
+
+fromBytes :: PrimMonad m => Stream (Of Word8) m r -> m (Counts, r)
+fromBytes = fromStream 256 . S.map fromEnum
+
+fromStream :: PrimMonad m => Int -> Stream (Of Int) m r -> m (Counts, r)
+fromStream bigN ss = do
+  mv <- MV.replicate bigN 0
+  r <- S.effects $ S.mapM (MV.modify mv (+1)) ss
+  im <- IM.fromDistinctAscList . filter ((>0) . snd) . zip [0..] . U.toList
+        <$> U.freeze mv
+  return (Counts im, r)
+
+-------------
+-- METHODS --
+-------------
+
+-- | bigN, stringLen
+total :: Counts -> Int
+total = sum . fromCounts
+
+(!) :: Counts -> Sym -> Count
+(!) = (IM.!) . fromCounts
+
+lookup :: Sym -> Counts -> Maybe Count
+lookup s = IM.lookup s . fromCounts
