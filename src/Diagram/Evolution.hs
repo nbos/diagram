@@ -36,7 +36,7 @@ import Diagram.Progress
 import Diagram.Pretty
 
 import Diagram.Doubly (Doubly)
-import qualified Diagram.Doubly as D
+import qualified Diagram.Doubly.Internal as D
 import Diagram.Information (logFact)
 
 import Diagram.Counts

@@ -68,3 +68,9 @@ total = sum . fromCounts
 
 lookup :: Sym -> Counts -> Maybe Count
 lookup s = IM.lookup s . fromCounts
+
+toList :: Counts -> [(Sym,Count)]
+toList = IM.toList . fromCounts
+
+elems :: Counts -> [Count]
+elems = IM.elems . fromCounts

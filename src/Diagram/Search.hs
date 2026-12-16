@@ -60,7 +60,7 @@ import Diagram.Util
 
 type SearchT m = StateT (SearchState (PrimState m)) m
 data SearchState s = SS
-  { _logHandle   :: !(Handle)
+  { _logHandle   :: !(Handle, Int)
   , _best        :: !(Double, JointType, CIs)
   , _distr       :: !(Welford)
   , _minima      :: !(Map Double (JointType, Count))
@@ -99,13 +99,13 @@ expectedImprovement (SS _ (b,_,_) g _ _ _ _) = betterProb * betterExpVal
 -- ENTRY --
 -----------
 
--- | Construct a new search state and run hill climbing starting from
--- the empty/bottom type.
-init :: (PrimMonad m, MonadIO m) =>
-        Handle -> StringState (PrimState m) -> m (SearchState (PrimState m))
-init h ss = SS h best0 G.empty M.empty HM.empty jtx
-            <$> ES.init_ ss (JT.bot, M.empty)
-            >>= execStateT hillClimb
+-- | Construct a new search state and run hill climbing starting from a
+-- randomly sampled joint type.
+init :: (PrimMonad m, MonadIO m) => Handle -> StringState (PrimState m) ->
+        RandT StdGen m (SearchState (PrimState m))
+init h ss = do
+  est <- ES.init_ ss =<< JT.genRandom jtx
+  execStateT hillClimb $ SS (h,4) best0 G.empty M.empty HM.empty jtx est
   where
     m = ss^.SS.numSymbols
     allCIs = ss^.SS.jointCIs
@@ -278,7 +278,14 @@ shortHashStr = take 7 . printf ("%016x") . hash
 
 writeLineCSV :: MonadIO m => Double -> String -> JointType -> SearchT m ()
 writeLineCSV dInfo hsh (JT u0 u1) = do
-  h <- use logHandle
+  (h, c1width) <- use logHandle
   m <- gets numSymbols
-  liftIO $ hPutStrLn h $ printf "%-10.3e" dInfo ++ ", " ++ hsh
+  c1e <- do
+    let c1e_ = printf "%.1f" dInfo
+        c1eLen = length c1e_
+    when (c1eLen > c1width) $ logHandle._2 .= c1eLen
+    return $ (if c1eLen < c1width then replicate (c1width - c1eLen) ' ' ++ c1e_
+               else c1e_)
+
+  liftIO $ hPutStrLn h $ c1e ++ ", " ++ hsh
     ++ ", " ++ "(0x" ++ UT.toHex m u0 ++ ", 0x" ++ UT.toHex m u1 ++ ")"

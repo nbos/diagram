@@ -5,22 +5,20 @@ module Diagram.Model (module Diagram.Model) where
 import Control.Lens
 import Control.Monad.Primitive (PrimMonad,PrimState)
 
+import qualified Diagram.Counts as Ns
 import Diagram.Information
 import qualified Diagram.Dynamic as Dyn
 import Diagram.JointType (JointType)
 import qualified Diagram.JointType as JT
+import Diagram.StringState (StringState)
+import qualified Diagram.StringState as SS
 
 import Diagram.Util
 
 data Model s = Model
-  { _stringLen :: !Int -- N
-  , _types :: !(Dyn.Boxed s JointType) -- :: [m - 256]JointType
-  , _symCounts :: !(Dyn.Unboxed s Int) } -- ns :: [m]Int
+  { _types :: !(Dyn.Boxed s JointType) -- :: [m - 256]JointType
+  , _string :: !(StringState s) } -- ns :: [m]Int
 makeLenses ''Model
-
--- | Number of symbols (type)
-numSymbols :: Model s -> Int
-numSymbols = Dyn.length . _symCounts
 
 -------------
 -- METHODS --
@@ -30,20 +28,21 @@ codeLen :: PrimMonad m => Model (PrimState m) -> m Int
 codeLen mdl = sum <$> codeLenComponents mdl
 
 codeLenComponents :: PrimMonad m => Model (PrimState m) -> m [Int]
-codeLenComponents mdl@(Model bigN ts ns) = do
+codeLenComponents (Model ts ss) = do
   dims <- JT.dims <<$>> Dyn.toList ts
-  nsL <- Dyn.toList ns
   return [ mLen m
          , tsLen m dims
          , bigNLen bigN
          , nsLen m bigN
          , pLen bigN nsL ]
   where
-    m = numSymbols mdl
+    m = ss^.SS.numSymbols
+    bigN = ss^.SS.stringLen
+    nsL = Ns.elems $ ss^.SS.symCounts
 
------------------
--- INFORMATION --
------------------
+--------------
+-- CODE LEN --
+--------------
 
 -- m :: Symbol (type) count
 

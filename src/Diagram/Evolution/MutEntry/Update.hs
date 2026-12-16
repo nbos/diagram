@@ -18,7 +18,7 @@ import Diagram.Counts
 import Diagram.Primitive (PrimMonad(..))
 
 import Diagram.Doubly (Doubly,Index)
-import qualified Diagram.Doubly as D
+import qualified Diagram.Doubly.Internal as D
 import qualified Diagram.UnionType as UT
 import qualified Diagram.JointType as JT
 import Diagram.ConstrInterval (CI(..),Len)

@@ -26,7 +26,7 @@ import Diagram.Counts
 import Diagram.Primitive
 
 import Diagram.Doubly (Doubly, Index)
-import qualified Diagram.Doubly as D
+import qualified Diagram.Doubly.Internal as D
 import Diagram.ConstrInterval(CI(..),Len)
 import qualified Diagram.ConstrInterval as CI
 

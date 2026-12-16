@@ -16,8 +16,8 @@ import Control.Monad.Trans.Random.Lazy (evalRand,evalRandT)
 import Control.Monad.Random.Class (MonadRandom(getRandom))
 import Control.Monad.State.Strict (StateT(runStateT))
 
-import Data.Word (Word64)
-import Data.Time.Clock (getCurrentTime)
+import Data.Word
+import Data.Time.LocalTime
 import Data.Time.Format (formatTime, defaultTimeLocale)
 
 import qualified Diagram.Search as Search
@@ -50,17 +50,17 @@ main = do
 
   seed <- case optSeed opts of
     Just sd -> return sd
-    Nothing -> evalRand getRandom <$> R.initStdGen
+    Nothing -> fromIntegral . evalRand (getRandom @_ @Word32) <$> R.initStdGen
   let stdGen = R.mkStdGen64 seed
   putStr "Using seed: " >> print seed
 
   let filename = optFilename opts
   csvHandle <- do
     createDirectoryIfMissing True "data"
-    currentTime <- getCurrentTime
+    currentTime <- getZonedTime
     let timestamp = formatTime defaultTimeLocale "%Y%m%d-%H%M%S" currentTime
-        logFilePath = "data/" ++ timestamp ++ "-"
-                      ++ takeBaseName filename ++ ".csv"
+        logFilePath = "data/" ++ timestamp ++ '-':takeBaseName filename ++ '-':show seed
+                      ++ ".csv"
     h <- openFile logFilePath WriteMode
     hSetBuffering h LineBuffering
     return h
