@@ -288,4 +288,5 @@ writeLineCSV dInfo hsh (JT u0 u1) = do
                else c1e_)
 
   liftIO $ hPutStrLn h $ c1e ++ ", " ++ hsh
-    ++ ", " ++ "(0x" ++ UT.toHex m u0 ++ ", 0x" ++ UT.toHex m u1 ++ ")"
+    ++ ", 0x" ++ UT.toHex m u0
+    ++ ", 0x" ++ UT.toHex m u1
