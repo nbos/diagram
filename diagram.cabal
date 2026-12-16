@@ -107,6 +107,7 @@ executable diagram
                     , mtl
                     , lens
                     , text
+                    , time
                     , extra
                     , vector
                     , groups

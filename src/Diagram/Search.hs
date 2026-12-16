@@ -8,6 +8,8 @@ module Diagram.Search (module Diagram.Search) where
 
 import Prelude hiding (init)
 import System.Random (StdGen)
+import System.IO (Handle, hPutStrLn)
+
 import Control.Monad.Extra
 import Control.Monad.State.Strict
 import Control.Monad.Trans.Random.Lazy (RandT)
@@ -58,12 +60,14 @@ import Diagram.Util
 
 type SearchT m = StateT (SearchState (PrimState m)) m
 data SearchState s = SS
-  { _best        :: !(Double, JointType, CIs)
+  { _logHandle   :: !(Handle)
+  , _best        :: !(Double, JointType, CIs)
   , _distr       :: !(Welford)
   , _minima      :: !(Map Double (JointType, Count))
   , _visited     :: !(HashMap JointType (Either Double JointType))
   , _jointsIndex :: !(Joints2S CIs) -- two-way sized index for rand gen
-  , _evoState    :: !(EvolutionState s) }
+  , _evoState    :: !(EvolutionState s)
+  }
 makeLenses ''SearchState
 
 -- GETTERS --
@@ -87,7 +91,7 @@ jointType = evoState `views` ES.jointType
 -- certain number of initial runs to mark a standard effort to follow
 -- for all other introductions of the run.
 expectedImprovement :: SearchState s -> Double
-expectedImprovement (SS (b,_,_) g _ _ _ _) = betterProb * betterExpVal
+expectedImprovement (SS _ (b,_,_) g _ _ _ _) = betterProb * betterExpVal
   where betterExpVal = G.rightTruncatedMean b g
         betterProb = recip $ fromIntegral (g^.G.weight)
 
@@ -98,10 +102,10 @@ expectedImprovement (SS (b,_,_) g _ _ _ _) = betterProb * betterExpVal
 -- | Construct a new search state and run hill climbing starting from
 -- the empty/bottom type.
 init :: (PrimMonad m, MonadIO m) =>
-        StringState (PrimState m) -> m (SearchState (PrimState m))
-init ss = SS best0 G.empty M.empty HM.empty jtx
-          <$> ES.init_ ss (JT.bot, M.empty)
-          >>= execStateT hillClimb
+        Handle -> StringState (PrimState m) -> m (SearchState (PrimState m))
+init h ss = SS h best0 G.empty M.empty HM.empty jtx
+            <$> ES.init_ ss (JT.bot, M.empty)
+            >>= execStateT hillClimb
   where
     m = ss^.SS.numSymbols
     allCIs = ss^.SS.jointCIs
@@ -150,8 +154,8 @@ step = do
     then do -- step case
     let h = shortHashStr jt
     liftIO $ putStr $ "" ++ gray ++ h ++ reset ++ " "
-    liftIO $ putStr $ printf "%-22s" (pShowMut mut)
-    liftIO $ putStr $ printf "%-10.3e" ddInfo
+    liftIO $ printf "%-22s" (pShowMut mut)
+    liftIO $ printf "%-10.3e" ddInfo
     mutJts <- flip TS.jointsOfMut mut =<< use (evoState.ES.typeState)
     printSomeJoints 60 mutJts
 
@@ -162,8 +166,8 @@ step = do
     return Nothing -- signals to continue
 
     else do -- end case
-    let h = shortHashStr jt
-    liftIO $ putStr $ "Minimal type achieved [" ++ h ++ "]. Delta is "
+    let hsh = shortHashStr jt
+    liftIO $ putStr $ "Minimal type achieved [" ++ hsh ++ "]. Delta is "
     dInfo <- evoState `uses` ES.getIntroInfo
     liftIO $ putStrLn $ pShow dInfo ++ "."
 
@@ -180,6 +184,7 @@ step = do
     distr %= G.push dInfo
     minima %= M.insert dInfo (jt, 1)
     visited %= HM.insert jt (Left dInfo)
+    writeLineCSV dInfo hsh jt
 
     return $ Just res -- signals end
 
@@ -189,32 +194,33 @@ hillClimbMemo :: (MonadIO m, PrimMonad m) => SearchT m ()
 hillClimbMemo = do
   jt <- gets jointType
   (visited `uses` HM.lookup jt >>=) $ \case
-    Just next -> procStateCollision next -- interrupt/ends
+    Just next -> procStateCollision jt next -- interrupt/ends
     Nothing -> (step >>=) $ \case
       Nothing -> hillClimbMemo -- continue
       Just _  -> return () -- end
 
-procStateCollision :: (MonadIO m, PrimMonad m) =>
+procStateCollision :: (MonadIO m, PrimMonad m) => JointType ->
                       Either Double JointType -> SearchT m ()
-procStateCollision entry = do
-  h <- gets (shortHashStr . jointType)
-  liftIO $ putStr $ "" ++ yellow ++ h ++ reset ++ " "
+procStateCollision jt entry = do
+  hsh <- gets (shortHashStr . jointType)
+  liftIO $ putStr $ "" ++ yellow ++ hsh ++ reset ++ " "
   liftIO $ putStr $ "State already visited, ends at ["
-  (endHash, dInfo) <- case entry of
-    Left dInfo -> return (h, dInfo) -- already final
+  (dInfo, hsh', jt') <- case entry of
+    Left dInfo -> return (dInfo, hsh, jt) -- already final
     Right jt' -> do -- inter-state --> find end state
       hm <- use visited
       let followStates a = case hm HM.! a of
-            Left dInfo -> (shortHashStr a, dInfo)
+            Left dInfo -> (dInfo, shortHashStr a, a)
             Right a'   -> followStates a'
       return $ followStates jt'
 
-  liftIO $ putStr $ endHash ++ "]. Delta was "
+  liftIO $ putStr $ hsh' ++ "]. Delta was "
   liftIO $ putStrLn $ pShow dInfo ++ "."
   liftIO $ putStrLn "" -- end space
 
   distr %= G.push dInfo
   minima %= M.adjust (second (+1)) dInfo -- +1 visits
+  writeLineCSV dInfo hsh' jt'
   return ()
 
 --------------
@@ -269,3 +275,10 @@ hashStr = printf ("%016x") . hash
 
 shortHashStr :: Hashable a => a -> String
 shortHashStr = take 7 . printf ("%016x") . hash
+
+writeLineCSV :: MonadIO m => Double -> String -> JointType -> SearchT m ()
+writeLineCSV dInfo hsh (JT u0 u1) = do
+  h <- use logHandle
+  m <- gets numSymbols
+  liftIO $ hPutStrLn h $ printf "%-10.3e" dInfo ++ ", " ++ hsh
+    ++ ", " ++ "(0x" ++ UT.toHex m u0 ++ ", 0x" ++ UT.toHex m u1 ++ ")"
