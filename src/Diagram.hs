@@ -12,7 +12,6 @@ import Options.Applicative
     short, execParser, info, (<**>), helper, fullDesc, header )
 
 import Control.Monad
-import Control.Monad.State.Strict (StateT(runStateT))
 
 import Data.Word
 import Data.Time.LocalTime
@@ -64,6 +63,4 @@ main = do
     return h
 
   ss <- SS.fromHandle =<< openFile filename ReadMode
-
-  void $ Search.init csvHandle stdGen ss
-    >>= runStateT (forever Search.rerun)
+  void $ Search.runSearch csvHandle stdGen ss

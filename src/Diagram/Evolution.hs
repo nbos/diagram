@@ -260,6 +260,7 @@ pushMut me@(ME mut _ mutDdns mutDnm _) = do
   where
     typeOfMut = Mut.typeOfMut mut
     err' = err . ("pushMut: " ++)
+{-# INLINABLE pushMut #-}
 
 -- WHERE --
 
@@ -319,6 +320,7 @@ pushMutCIs dly old_tst new_tst me typCIs =
     mutCIsCount = IM.size mutCIsBhd -- TODO: bookkeep?
     insert1 = CIs.insertDisjoint dly
     delete1 = CIs.deleteExisting dly
+{-# INLINE pushMutCIs #-}
 
 -- | Given a count vector (before intro, `n`), counts of the symbols in
 -- the type to be introduced (negative delta on counts, `-dn`), and
@@ -344,6 +346,7 @@ pushMut_n'Ils ns (Counts ndns) (Counts ddns) = IM.mergeWithKey col
             old_n' = n -- dn == 0
             new_n' = old_n' + ddn
             dLoss = logFact new_n' - logFact old_n'
+{-# INLINE pushMut_n'Ils #-}
 
 mkMutEntry :: PrimMonad m => Mutation -> EvolutionT m MutEntry
 mkMutEntry mut = do
@@ -368,6 +371,7 @@ mkMutEntry mut = do
 
   return $ -- ME.validate jt str (n'Of ns ndns) $ -- (debug)
     ME.fromParamsWithCor n'Of mut mutCIs cor
+{-# INLINE mkMutEntry #-}
 
 ----------
 -- INIT --
@@ -380,6 +384,7 @@ init :: (PrimMonad m, MonadIO m) => StringState (PrimState m) ->
 init ss jt = init_ ss (jt, memJointCIs)
   where allCIs = ss^.SS.jointCIs
         memJointCIs = M.filterWithKey (const . uc (JT.member jt)) allCIs
+{-# INLINABLE init #-}
 
 -- | Re-initialize state with a fresh type-joints pair, re-using the
 -- same parameters `m`, `bigN`, the string, counts, and CIs index
@@ -387,6 +392,7 @@ reinit :: (PrimMonad m, MonadIO m) => (JointType, Joints CIs) ->
           EvolutionState (PrimState m) -> m (EvolutionState (PrimState m))
 reinit (jt, memJointCIs) (ES _ _ _ _ _ ss) = do
   init_ ss (jt, memJointCIs)
+{-# INLINABLE reinit #-}
 
 -- | Construct a new EvolutionState given a joint type and its member
 -- joints
@@ -436,6 +442,7 @@ init_ ss (jt, memJointCIs) = do
     two_nm = sum ndns
     nm | even two_nm = two_nm `div` 2
        | otherwise = err' $ "expected an even number: " ++ show (two_nm, ndns)
+{-# INLINABLE init_ #-}
 
 -- WHERE --
 
@@ -446,6 +453,7 @@ insertByMutWith :: forall m a. PrimMonad m => TypeState (PrimState m) ->
 insertByMutWith tst f s0 s1 a = (TS.mutsOf tst s0 s1 <&>) . L.foldl' g
   where g :: Map Mutation a -> Mutation -> Map Mutation a
         g m mu = M.insertWith f mu a m
+{-# INLINE insertByMutWith #-}
 
 -- | Combine values keyed by joints flipped (in/out) by the same
 -- mutation together, given a combining function
@@ -454,6 +462,7 @@ joinByMutWith :: forall m a. PrimMonad m => TypeState (PrimState m) ->
 joinByMutWith tst f = fmap (M.fromListWith f . concat) . mapM g
   where g :: ((Sym,Sym), a) -> m [(Mutation, a)]
         g ((s0,s1), a) = (,a) <<$>> TS.mutsOf tst s0 s1
+{-# INLINE joinByMutWith #-}
 
 -- | joinByMutWith, but monadic, was used for CIs.debug_join
 joinByMutWithM :: forall m a. PrimMonad m => TypeState (PrimState m) ->
@@ -461,6 +470,7 @@ joinByMutWithM :: forall m a. PrimMonad m => TypeState (PrimState m) ->
 joinByMutWithM tst f = (fromListWithM f . concat) <=< mapM g
   where g :: ((Sym,Sym), a) -> m [(Mutation, a)]
         g ((s0,s1), a) = (,a) <<$>> TS.mutsOf tst s0 s1
+{-# INLINE joinByMutWithM #-}
 
 -- | Data.Map.fromListWith, but monadic
 fromListWithM :: (Ord k, Monad m) => (a -> a -> m a) -> [(k, a)] -> m (Map k a)
@@ -468,6 +478,7 @@ fromListWithM f = foldM g M.empty
   where g m (k,v) = M.alterF (comb v) k m
         comb new Nothing    = pure (Just new)
         comb new (Just old) = Just <$> f new old
+{-# INLINE fromListWithM #-}
 
 -----------
 -- DEBUG --

@@ -20,7 +20,7 @@ import Streaming (Of(..), Stream)
 import qualified Streaming.Prelude as S
 
 import Diagram.Sym
-import Diagram.Counts
+import Diagram.Counts (Counts(..), Group((~~)))
 import Diagram.Primitive (PrimMonad(..))
 import Diagram.Pretty (pShow)
 
@@ -92,6 +92,8 @@ singleton is0@(i0,s0) is1@(i1,s1) = CIs jt ns bhd btl
 -- of the set of continuous construction intervals.
 fromStream :: Monad m => Stream (Of (Index,Sym)) m r -> m (Map (Sym,Sym) CIs, r)
 fromStream = flip fromStream_ M.empty
+{-# SPECIALIZE fromStream :: Stream (Of (Index,Sym)) IO r ->
+                             IO (Map (Sym,Sym) CIs, r) #-}
 
 -- | Construction given a source string and an accumulator map keyed on
 -- joints.
@@ -100,6 +102,8 @@ fromStream_ :: Monad m =>
 fromStream_ ss m = (S.next ss >>=) $ \case
   Left r -> return (m, r)
   Right (is,ss') -> fromStream_0 is ss' m
+{-# SPECIALIZE fromStream_ :: Stream (Of (Index,Sym)) IO r ->
+                              Map (Sym,Sym) CIs -> IO (Map (Sym,Sym) CIs, r) #-}
 
 -- | Construction given a head symbol, the rest of the source string and
 -- an accumulator map keyed on joints.
@@ -133,6 +137,8 @@ fromStream_0 is0@(i0,s0) ss !m = (S.next ss >>=) $ \case
   where
     err' :: (Show k, Show v0, Show v1) => k -> v0 -> v1 -> a
     err' = err . ("fromStream: collision: " ++) . show .:. (,,)
+{-# SPECIALIZE fromStream_0 :: (Index,Sym) -> Stream (Of (Index,Sym)) IO r ->
+                               Map (Sym,Sym) CIs -> IO (Map (Sym,Sym) CIs, r) #-}
 
 -- | Delete a CI which is part of set from the set. Symbol counts will
 -- be messed up if the CI is not member of the of set. Doesn't modify

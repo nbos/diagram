@@ -35,7 +35,7 @@ data StringState s = ES
   , _doubly     :: !(Doubly s) } -- dly
 makeLenses ''StringState
 
-fromHandle :: (MonadIO m, PrimMonad m) => Handle -> m (StringState (PrimState m))
+fromHandle :: Handle -> IO (StringState RealWorld)
 fromHandle h = flip fromBytes bs . fromInteger @Int =<< liftIO (hFileSize h)
   where bs = Q.unpack $ Q.fromHandle h
 
@@ -53,3 +53,5 @@ fromBytes bigN bs = do
     withPB bigN "Reading string for the first time" $ bs
 
   return $ ES 256 bigN ns allCIs dly
+{-# SPECIALIZE fromBytes :: Int -> Stream (Of Word8) IO r ->
+                            IO (StringState RealWorld) #-}

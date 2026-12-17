@@ -1,11 +1,12 @@
 module Diagram.Primitive
   ( module Diagram.Primitive
   , PrimMonad(PrimState)
+  , RealWorld
   , MonadIO(..)
   ) where
 
 import Control.Monad.IO.Class (MonadIO(..))
-import Control.Monad.Primitive (PrimMonad(PrimState))
+import Control.Monad.Primitive (PrimMonad(PrimState),RealWorld)
 import qualified Data.Vector.Generic.Mutable as MV
 
 import qualified Data.Vector.Mutable           as Boxed

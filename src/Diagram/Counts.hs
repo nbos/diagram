@@ -46,6 +46,7 @@ instance Group Counts where
 
 fromBytes :: PrimMonad m => Stream (Of Word8) m r -> m (Counts, r)
 fromBytes = fromStream 256 . S.map fromEnum
+{-# SPECIALIZE fromBytes :: Stream (Of Word8) IO r -> IO (Counts, r) #-}
 
 fromStream :: PrimMonad m => Int -> Stream (Of Int) m r -> m (Counts, r)
 fromStream bigN ss = do
@@ -54,6 +55,7 @@ fromStream bigN ss = do
   im <- IM.fromDistinctAscList . filter ((>0) . snd) . zip [0..] . U.toList
         <$> U.freeze mv
   return (Counts im, r)
+{-# SPECIALIZE fromStream :: Int -> Stream (Of Int) IO r -> IO (Counts, r) #-}
 
 -------------
 -- METHODS --

@@ -33,7 +33,7 @@ import qualified Data.HashMap.Strict as HM
 
 import Diagram.Sym (Sym)
 import Diagram.Counts
-import Diagram.Primitive (PrimMonad(..))
+import Diagram.Primitive (PrimMonad(..),RealWorld)
 import Diagram.Information (ilog)
 import Diagram.Pretty
 
@@ -99,6 +99,10 @@ expectedImprovement (SS _ _ (b,_,_) g _ _ _ _) = betterProb * betterExpVal
 -- ENTRY --
 -----------
 
+-- | Monomorphic entry point
+runSearch :: Handle -> StdGen -> StringState RealWorld -> IO ()
+runSearch h g ss = init h g ss >>= \st -> void $ runStateT (forever rerun) st
+
 -- | Construct a new search state and run hill climbing starting from a
 -- randomly sampled joint type.
 init :: (PrimMonad m, MonadIO m) => Handle -> StdGen ->
@@ -113,10 +117,13 @@ init h gen ss = SS (h,4) gen' best0 G.empty M.empty HM.empty jtx
     (jt1, gen') = JT.genRandom jtx gen
     loss0 = 2*ilog m -- (positive)
     best0 = (loss0, JT.bot, CIs.empty)
+{-# SPECIALIZE init :: Handle -> StdGen -> StringState RealWorld ->
+                       IO (SearchState RealWorld) #-}
 
 rerun :: (PrimMonad m, MonadIO m) => SearchT m ()
 rerun = ((evoState %==) . ES.reinit =<< genRandom)
         >> hillClimbMemo
+{-# SPECIALIZE rerun :: SearchT IO () #-}
 
 -- | Generate a random JointType and announce to stdout
 genRandom :: MonadIO m => SearchT m (JointType, Joints CIs)
@@ -128,10 +135,7 @@ genRandom = do
   liftIO $ putStrLn $ "( 0x" ++ UT.toHex m u0
   liftIO $ putStrLn $ ", 0x" ++ UT.toHex m u1 ++ " )"
   return res
-
--- | Return the empty type
-genEmpty :: Monad m => m (JointType, Joints CIs)
-genEmpty = return (JT.bot, M.empty)
+{-# SPECIALIZE genRandom :: SearchT IO (JointType, Joints CIs) #-}
 
 -------------------
 -- HILL-CLIMBING --
@@ -140,6 +144,7 @@ genEmpty = return (JT.bot, M.empty)
 -- | Hill-climb from the current state. Return final state.
 hillClimb :: (MonadIO m, PrimMonad m) => SearchT m (Double, JointType, CIs)
 hillClimb = untilJustM step
+{-# SPECIALIZE hillClimb :: SearchT IO (Double, JointType, CIs) #-}
 
 -- | Given the run's current JointType and its shortened hash, take a
 -- hillClimb step if there is a mutation with negative loss, else end
@@ -188,6 +193,7 @@ step = do
     writeLineCSV dInfo hsh jt
 
     return $ Just res -- signals end
+{-# SPECIALIZE step :: SearchT IO (Maybe (Double, JointType, CIs)) #-}
 
 -- | Hill-climb from the current state, but cancel run if visiting a
 -- state that was already visited previously.
@@ -199,6 +205,7 @@ hillClimbMemo = do
     Nothing -> (step >>=) $ \case
       Nothing -> hillClimbMemo -- continue
       Just _  -> return () -- end
+{-# SPECIALIZE hillClimbMemo :: SearchT IO () #-}
 
 procStateCollision :: (MonadIO m, PrimMonad m) => JointType ->
                       Either Double JointType -> SearchT m ()
