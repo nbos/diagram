@@ -31,7 +31,7 @@ import Streaming
 import qualified Streaming.Prelude as S
 
 import Diagram.Sym
-import Diagram.Primitive (PrimMonad(..))
+import Diagram.Primitive (PrimMonad(..),RealWorld)
 import Diagram.Progress
 import Diagram.Pretty
 
@@ -260,7 +260,7 @@ pushMut me@(ME mut _ mutDdns mutDnm _) = do
   where
     typeOfMut = Mut.typeOfMut mut
     err' = err . ("pushMut: " ++)
-{-# INLINABLE pushMut #-}
+{-# SPECIALIZE pushMut :: MutEntry -> EvolutionT IO () #-}
 
 -- WHERE --
 
@@ -320,7 +320,9 @@ pushMutCIs dly old_tst new_tst me typCIs =
     mutCIsCount = IM.size mutCIsBhd -- TODO: bookkeep?
     insert1 = CIs.insertDisjoint dly
     delete1 = CIs.deleteExisting dly
-{-# INLINE pushMutCIs #-}
+{-# SPECIALIZE pushMutCIs :: Doubly RealWorld -> TypeState RealWorld ->
+                             TypeState RealWorld -> MutEntry -> CIs -> IO (Cor, CIs) #-}
+
 
 -- | Given a count vector (before intro, `n`), counts of the symbols in
 -- the type to be introduced (negative delta on counts, `-dn`), and
@@ -346,7 +348,7 @@ pushMut_n'Ils ns (Counts ndns) (Counts ddns) = IM.mergeWithKey col
             old_n' = n -- dn == 0
             new_n' = old_n' + ddn
             dLoss = logFact new_n' - logFact old_n'
-{-# INLINE pushMut_n'Ils #-}
+{-# INLINABLE pushMut_n'Ils #-}
 
 mkMutEntry :: PrimMonad m => Mutation -> EvolutionT m MutEntry
 mkMutEntry mut = do
@@ -371,7 +373,7 @@ mkMutEntry mut = do
 
   return $ -- ME.validate jt str (n'Of ns ndns) $ -- (debug)
     ME.fromParamsWithCor n'Of mut mutCIs cor
-{-# INLINE mkMutEntry #-}
+{-# SPECIALIZE mkMutEntry :: Mutation -> EvolutionT IO MutEntry #-}
 
 ----------
 -- INIT --

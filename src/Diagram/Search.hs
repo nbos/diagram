@@ -230,7 +230,8 @@ procStateCollision jt entry = do
   minima %= M.adjust (second (+1)) dInfo -- +1 visits
   writeLineCSV dInfo hsh' jt'
   return ()
-
+{-# SPECIALIZE procStateCollision :: JointType -> Either Double JointType ->
+                                     SearchT IO () #-}
 --------------
 -- PRINTING --
 --------------
