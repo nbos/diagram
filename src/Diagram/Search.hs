@@ -12,10 +12,9 @@ import System.IO (Handle, hPutStrLn)
 
 import Control.Monad.Extra
 import Control.Monad.State.Strict
-import Control.Monad.Trans.Random.Lazy (RandT)
 import Control.Lens hiding (both,last1,Index,(:>),index)
 
-import Text.Printf
+import Text.Printf (printf)
 
 import Data.Ord
 import Data.Text (unpack)
@@ -32,7 +31,7 @@ import qualified Data.Map.Strict as M
 import Data.HashMap.Strict (HashMap)
 import qualified Data.HashMap.Strict as HM
 
-import Diagram.Sym
+import Diagram.Sym (Sym)
 import Diagram.Counts
 import Diagram.Primitive (PrimMonad(..))
 import Diagram.Information (ilog)
@@ -61,6 +60,7 @@ import Diagram.Util
 type SearchT m = StateT (SearchState (PrimState m)) m
 data SearchState s = SS
   { _logHandle   :: !(Handle, Int)
+  , _stdGen      :: !(StdGen)
   , _best        :: !(Double, JointType, CIs)
   , _distr       :: !(Welford)
   , _minima      :: !(Map Double (JointType, Count))
@@ -91,7 +91,7 @@ jointType = evoState `views` ES.jointType
 -- certain number of initial runs to mark a standard effort to follow
 -- for all other introductions of the run.
 expectedImprovement :: SearchState s -> Double
-expectedImprovement (SS _ (b,_,_) g _ _ _ _) = betterProb * betterExpVal
+expectedImprovement (SS _ _ (b,_,_) g _ _ _ _) = betterProb * betterExpVal
   where betterExpVal = G.rightTruncatedMean b g
         betterProb = recip $ fromIntegral (g^.G.weight)
 
@@ -101,29 +101,29 @@ expectedImprovement (SS _ (b,_,_) g _ _ _ _) = betterProb * betterExpVal
 
 -- | Construct a new search state and run hill climbing starting from a
 -- randomly sampled joint type.
-init :: (PrimMonad m, MonadIO m) => Handle -> StringState (PrimState m) ->
-        RandT StdGen m (SearchState (PrimState m))
-init h ss = do
-  est <- ES.init_ ss =<< JT.genRandom jtx
-  execStateT hillClimb $ SS (h,4) best0 G.empty M.empty HM.empty jtx est
+init :: (PrimMonad m, MonadIO m) => Handle -> StdGen ->
+        StringState (PrimState m) -> m (SearchState (PrimState m))
+init h gen ss = SS (h,4) gen' best0 G.empty M.empty HM.empty jtx
+                <$> ES.init_ ss jt1
+                >>= execStateT hillClimb
   where
     m = ss^.SS.numSymbols
     allCIs = ss^.SS.jointCIs
     jtx = Jts.sized (Jts.doubleIndex m allCIs)
+    (jt1, gen') = JT.genRandom jtx gen
     loss0 = 2*ilog m -- (positive)
     best0 = (loss0, JT.bot, CIs.empty)
 
-rerun :: (PrimMonad m, MonadIO m) => SearchT (RandT StdGen m) ()
-rerun = do (evoState %==) . ES.reinit =<< genRandom
-           hillClimbMemo
+rerun :: (PrimMonad m, MonadIO m) => SearchT m ()
+rerun = ((evoState %==) . ES.reinit =<< genRandom)
+        >> hillClimbMemo
 
 -- | Generate a random JointType and announce to stdout
-genRandom :: (PrimMonad m, MonadIO m) =>
-             SearchT (RandT StdGen m) (JointType, Joints CIs)
+genRandom :: MonadIO m => SearchT m (JointType, Joints CIs)
 genRandom = do
   m <- gets numSymbols
   jtx <- use jointsIndex
-  res@(jt@(JT u0 u1), _) <- JT.genRandom jtx
+  res@(jt@(JT u0 u1), _) <- stdGen %%= JT.genRandom jtx
   liftIO $ putStrLn $ "Generated random type [" ++ shortHashStr jt ++ "]:"
   liftIO $ putStrLn $ "( 0x" ++ UT.toHex m u0
   liftIO $ putStrLn $ ", 0x" ++ UT.toHex m u1 ++ " )"

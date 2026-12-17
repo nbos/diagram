@@ -12,8 +12,6 @@ import Options.Applicative
     short, execParser, info, (<**>), helper, fullDesc, header )
 
 import Control.Monad
-import Control.Monad.Trans.Random.Lazy (evalRand,evalRandT)
-import Control.Monad.Random.Class (MonadRandom(getRandom))
 import Control.Monad.State.Strict (StateT(runStateT))
 
 import Data.Word
@@ -50,7 +48,7 @@ main = do
 
   seed <- case optSeed opts of
     Just sd -> return sd
-    Nothing -> fromIntegral . evalRand (getRandom @_ @Word32) <$> R.initStdGen
+    Nothing -> fromIntegral <$> R.randomIO @Word32
   let stdGen = R.mkStdGen64 seed
   putStr "Using seed: " >> print seed
 
@@ -67,5 +65,5 @@ main = do
 
   ss <- SS.fromHandle =<< openFile filename ReadMode
 
-  void $ flip evalRandT stdGen $ do
-    Search.init csvHandle ss >>= runStateT (forever Search.rerun)
+  void $ Search.init csvHandle stdGen ss
+    >>= runStateT (forever Search.rerun)

@@ -7,10 +7,10 @@ module Diagram.JointType.Random (module Diagram.JointType.Random) where
 
 import Control.Monad as Monad
 import Control.Lens hiding (both,last1,Index,(:>))
-import Control.Monad.State.Strict ( StateT
-                                  , MonadState(get)
-                                  , evalStateT )
-import Control.Monad.Random (MonadRandom(getRandomR, getRandom))
+import Control.Monad.State.Strict
+
+import System.Random (StdGen)
+import qualified System.Random as R
 
 import Data.Maybe
 import Data.Tuple.Extra
@@ -18,8 +18,6 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.IntSet (IntSet)
 import qualified Data.IntSet as IS
-
-import Diagram.Primitive
 
 import Diagram.Sym
 import Diagram.Joints (Joints,Joints2S(J2S))
@@ -32,42 +30,42 @@ import Diagram.Util
 -- -- RANDOM GENERATION -- --
 -- ----------------------- --
 
+type GenT a = StateT (GenState a)
 -- | State record to track the two maps and two sets
-data GenerationState a = GenerationState {
-  _jtsByFst :: !(Map Sym ([(Sym,a)], Map Sym a)),
-  _jtsBySnd :: !(Map Sym ([(Sym,a)], Map Sym a)),
-    -- NOTE: Map Int instead of IntMap because we want O(1) size and
-    -- O(log n) elemAt.
-  _fstUnion :: !IntSet,
-  _sndUnion :: !IntSet,
-  _refJoints :: !(Map (Sym,Sym) a)
+data GenState a = GenState
+  { _stdGen   :: !StdGen
+  , _jtsByFst :: !(Map Sym ([(Sym,a)], Map Sym a))
+  , _jtsBySnd :: !(Map Sym ([(Sym,a)], Map Sym a))
+    -- Map Int instead of IntMap because O(1) size and O(log n) elemAt
+  , _fstUnion :: !IntSet
+  , _sndUnion :: !IntSet
+  , _refJoints :: !(Map (Sym,Sym) a)
 }
-makeLenses ''GenerationState
+makeLenses ''GenState
 
 -- | Generate a random refinement, given a set of joints indexed both
 -- ways. Assumes each map maps pairs of symbols to the same values,
 -- i.e. if s0 -> s1 -> a01 then s1 -> s0 -> a01, otherwise the returned
 -- map of joints will have unpredicatble values.
-genRandom :: (MonadRandom m, PrimMonad m) =>
-             Joints2S a -> m (JointType, Joints a)
+genRandom :: Joints2S a -> StdGen -> ((JointType, Joints a), StdGen)
 genRandom = genRandomWith 0.5
 
 -- | Generate a random refinement, given a sampling probability
-genRandomWith :: forall m a. (MonadRandom m, PrimMonad m) =>
-                 Double -> Joints2S a -> m (JointType, Joints a)
-genRandomWith r (J2S byFst0 bySnd0) =
-  evalStateT go $ GenerationState
+genRandomWith :: Double -> Joints2S a -> StdGen -> ( (JointType, Joints a)
+                                                   , StdGen )
+genRandomWith r (J2S byFst0 bySnd0) gen =
+  fmap (_stdGen) $ runState go $ GenState gen
   (([],) <$> byFst0)
   (([],) <$> bySnd0) IS.empty IS.empty M.empty
   where
-    go :: StateT (GenerationState a) m (JointType, Map (Sym,Sym) a)
+    go :: Monad m => GenT a m (JointType, Map (Sym,Sym) a)
     go = get >>= \case
-      (GenerationState byFst bySnd u0 u1 ref)
+      (GenState _ byFst bySnd u0 u1 ref)
         | remaining == 0 -> return ( JT (UT.fromSet u0) (UT.fromSet u1)
                                    , ref ) -- end
         | otherwise -> do
-            i <- getRandomR (0, remaining-1) -- select a symbol
-            f <- getRandom @_ @Double -- include/exclude it in the ref
+            i <- stdGen %%= R.uniformR (0, remaining-1) -- select a symbol
+            f <- stdGen %%= R.uniformR @Double (0,1) -- include/exclude it in the ref
             let b = f <= r
             if i < len0 then goElimFst b (fst $ M.elemAt i byFst)
               else goElimSnd b (fst $ M.elemAt (i - len0) bySnd)
@@ -84,7 +82,7 @@ genRandomWith r (J2S byFst0 bySnd0) =
 
     -- | Eliminate a symbol and enforce invariants whether it has be
     -- `sel`ected or not
-    goElimFst :: Bool -> Int -> StateT (GenerationState a) m ()
+    goElimFst :: Monad m => Bool -> Int -> GenT a m ()
     goElimFst sel0 s0 = do
       (staged0, jt0s) <- jtsByFst %%= deleteFind s0 -- remove from avail.
       when sel0 $ do
@@ -106,7 +104,7 @@ genRandomWith r (J2S byFst0 bySnd0) =
 
       -- enforce invariant if necessary
       when (sel0 && null staged0) $ do
-        i <- getRandomR (0, M.size jt0s - 1) -- select a symbol
+        i <- stdGen %%= R.uniformR (0, M.size jt0s - 1) -- select a symbol
         let (s1, a01) = M.elemAt i jt0s
         if Just s1 `notElem` deleted1 then goElimSnd True s1 -- rec
           else do sndUnion %= IS.insert s1
@@ -114,7 +112,7 @@ genRandomWith r (J2S byFst0 bySnd0) =
 
     -- | Symmetric with above, could probably be factored into one, but
     -- ehhh
-    goElimSnd :: Bool -> Int -> StateT (GenerationState a) m ()
+    goElimSnd :: Monad m => Bool -> Int -> GenT a m ()
     goElimSnd sel1 s1 = do
       (staged1, jt1s) <- jtsBySnd %%= deleteFind s1 -- remove from avail.
       when sel1 $ do
@@ -136,7 +134,7 @@ genRandomWith r (J2S byFst0 bySnd0) =
 
       -- enforce invariant if necessary
       when (sel1 && null staged1) $ do
-        i <- getRandomR (0, M.size jt1s - 1) -- select a symbol
+        i <- stdGen %%= R.uniformR (0, M.size jt1s - 1) -- select a symbol
         let (s0, a01) = M.elemAt i jt1s
         if Just s0 `notElem` deleted0 then goElimFst True s0 -- rec
           else do fstUnion %= IS.insert s0
