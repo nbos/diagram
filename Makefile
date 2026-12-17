@@ -1,7 +1,7 @@
 # make           fast build       -O0                        -> dist-fast
 # make release   optimised        -O2                        -> dist-release
 # make debug     memory profiling -O0 + cost centres         -> dist-debug
-# make debug2    flamegraphs      -O2 + late profiling        -> dist-debug2
+# make debug2    flamegraphs      -O2 + late profiling       -> dist-debug2
 
 CABAL := cabal
 EXE   := exe:diagram
@@ -15,18 +15,18 @@ DEBUG2  := --enable-optimization=2 --enable-profiling --profiling-detail=late-to
 .PHONY: fast release debug debug2 docs clean help
 
 fast:
-	$(CABAL) build --builddir=dist-fast $(FAST) $(EXE)
+	$(CABAL) build $(FAST) $(EXE)
 
 release:
-	$(CABAL) build --builddir=dist-release $(RELEASE) $(EXE)
+	$(CABAL) build $(RELEASE) $(EXE)
 
 debug:
 	@echo "heap profile: diagram +RTS -hc -RTS   (also -hy -hm -hd -hT, or -p, -xc)"
-	$(CABAL) build --builddir=dist-debug $(DEBUG) $(EXE)
+	$(CABAL) build $(DEBUG) $(EXE)
 
 debug2:
 	@echo "flamegraph: diagram +RTS -p -RTS  &&  ghc-prof-flamegraph diagram.prof"
-	$(CABAL) build --builddir=dist-debug2 $(DEBUG2) $(EXE)
+	$(CABAL) build $(DEBUG2) $(EXE)
 
 clean:
 	-$(CABAL) clean
