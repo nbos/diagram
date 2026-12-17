@@ -15,18 +15,18 @@ DEBUG2  := --enable-optimization=2 --enable-profiling --profiling-detail=late-to
 .PHONY: fast release debug debug2 docs clean help
 
 fast:
-	$(CABAL) build $(FAST) $(EXE)
+	$(CABAL) build --builddir=dist-fast $(FAST) $(EXE)
 
 release:
-	$(CABAL) build $(RELEASE) $(EXE)
+	$(CABAL) build --builddir=dist-release $(RELEASE) $(EXE)
 
 debug:
-	@echo "heap profile: diagram +RTS -hc -RTS   (also -hy -hm -hd -hT, or -p, -xc)"
-	$(CABAL) build $(DEBUG) $(EXE)
+	$(CABAL) build --builddir=dist-debug $(DEBUG) $(EXE)
+        # heap profile: diagram +RTS -hc -RTS   (also -hy -hm -hd -hT, or -p, -xc)
 
 debug2:
-	@echo "flamegraph: diagram +RTS -p -RTS  &&  ghc-prof-flamegraph diagram.prof"
-	$(CABAL) build $(DEBUG2) $(EXE)
+	$(CABAL) build --builddir=dist-debug2 $(DEBUG2) $(EXE)
+        # flamegraph: diagram +RTS -p -RTS  &&  ghc-prof-flamegraph diagram.prof
 
 clean:
 	-$(CABAL) clean
