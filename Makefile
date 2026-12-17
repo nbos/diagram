@@ -1,47 +1,49 @@
-# Default target is fast build
-.PHONY: default
-default: fast
+# make           fast build       -O0                        -> dist-fast
+# make release   optimised        -O2                        -> dist-release
+# make debug     memory profiling -O0 + cost centres         -> dist-debug
+# make debug2    flamegraphs      -O2 + late profiling        -> dist-debug2
 
-# Fast build with no optimization and no profiling
-.PHONY: fast
+CABAL := cabal
+EXE   := exe:diagram
+
+FAST    := --enable-optimization=0
+RELEASE := --enable-optimization=2 --ghc-options="-threaded -rtsopts -with-rtsopts=-N"
+DEBUG   := --enable-optimization=0 --enable-profiling --profiling-detail=all-functions --ghc-options="-fprof-cafs -rtsopts"
+DEBUG2  := --enable-optimization=2 --enable-profiling --profiling-detail=late-toplevel --ghc-options="-finfo-table-map -fdistinct-constructor-tables -rtsopts"
+
+.DEFAULT_GOAL := fast
+.PHONY: fast release debug debug2 docs clean help
+
 fast:
-	@echo "Building fast version (no profiling, -O0)..."
-	cabal build --ghc-options="-O0"
-	@echo "Fast build complete."
+	$(CABAL) build --builddir=dist-fast $(FAST) $(EXE)
 
-# Debug build with profiling for stack traces
-.PHONY: debug
-debug:
-	@echo "Building debug version with profiling..."
-	cabal build --enable-profiling --ghc-options="-O0 -fprof-auto -fprof-cafs -rtsopts"
-	@echo "Debug build complete."
-
-# Release build with full optimization
-.PHONY: release
 release:
-	@echo "Building release version..."
-	cabal build --ghc-options="-Wall -O2 -threaded -rtsopts -with-rtsopts=-N"
-	@echo "Release build complete."
+	$(CABAL) build --builddir=dist-release $(RELEASE) $(EXE)
 
-# Clean build artifacts
-.PHONY: clean
+debug:
+	@echo "heap profile: diagram +RTS -hc -RTS   (also -hy -hm -hd -hT, or -p, -xc)"
+	$(CABAL) build --builddir=dist-debug $(DEBUG) $(EXE)
+
+debug2:
+	@echo "flamegraph: diagram +RTS -p -RTS  &&  ghc-prof-flamegraph diagram.prof"
+	$(CABAL) build --builddir=dist-debug2 $(DEBUG2) $(EXE)
+
 clean:
-	@echo "Cleaning build artifacts..."
-	cabal clean
-	@echo "Clean complete."
+	-$(CABAL) clean
+	rm -rf dist-fast dist-release dist-debug dist-debug2 dist-docs
 
-# # Run with profiling and stack traces
-# .PHONY: run-debug
-# run-debug: debug
-# 	@echo "Running program with profiling and stack traces..."
-# 	cabal run diagram -- +RTS -xc -RTS
-
-# HTML Haddock documentation
-.PHONY: docs
 docs:
-	cabal haddock \
+	$(CABAL) haddock --builddir=dist-docs \
 		--haddock-executables \
 		--haddock-internal \
 		--haddock-hyperlink-source \
-		--haddock-html-location='https://hackage.haskell.org/package/$pkg-$version/docs' \
+		--haddock-html-location='https://hackage.haskell.org/package/$$pkg-$$version/docs' \
 		--open
+
+help:
+	@echo "make          -O0, fast build"
+	@echo "make release  -O2, fast execution"
+	@echo "make debug    -O0 + profiling"
+	@echo "make debug2   -O2 + late profiling"
+	@echo "make docs     Haddock, internal + source links"
+	@echo "make clean    remove build dirs"
