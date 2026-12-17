@@ -1,0 +1,4 @@
+package *
+  profiling: True
+  profiling-detail: late-toplevel
+  ghc-options: -finfo-table-map -fdistinct-constructor-tables -fprof-cafs -rtsopts

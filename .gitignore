@@ -2,6 +2,9 @@ dist/
 dist-*
 data/
 *.prof
+*.hp
+*.eventlog
+*.html
 *.png
 *.svg
 local/

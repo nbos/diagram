@@ -161,14 +161,14 @@ step = do
 
     zoom evoState (ES.pushMut me) -- APPLY MUT --
 
-    jt' <- gets jointType -- new joint type
+    !jt' <- gets jointType -- new joint type
     visited %= HM.insert jt (Right jt')
     return Nothing -- signals to continue
 
     else do -- end case
     let hsh = shortHashStr jt
     liftIO $ putStr $ "Minimal type achieved [" ++ hsh ++ "]. Delta is "
-    dInfo <- evoState `uses` ES.getIntroInfo
+    !dInfo <- evoState `uses` ES.getIntroInfo
     liftIO $ putStrLn $ pShow dInfo ++ "."
 
     m <- gets numSymbols
@@ -179,7 +179,8 @@ step = do
     printSomeJoints 999 typJts
     liftIO $ putStrLn ""
 
-    res <- (dInfo, jt,) <$> use (evoState.ES.typeCIs)
+    !cis <- use $ evoState.ES.typeCIs
+    let res = (dInfo, jt,cis)
     whenM ((best._1) `uses` (> dInfo)) $ best .= res
     distr %= G.push dInfo
     minima %= M.insert dInfo (jt, 1)
