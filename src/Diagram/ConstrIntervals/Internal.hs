@@ -22,7 +22,7 @@ import qualified Streaming.Prelude as S
 
 import Diagram.Sym
 import Diagram.Counts (Counts(..), Group((~~)))
-import Diagram.Primitive (PrimMonad(..))
+import Diagram.Primitive (PrimMonad(..), RealWorld)
 import Diagram.Pretty (pShow)
 
 import Diagram.Doubly (Doubly, Index)
@@ -108,9 +108,9 @@ keyBytes i = ( fromIntegral (i `div` 256)
 fromBytes :: PrimMonad m =>
   Stream (Of (Index,Sym)) m r -> m (Map (Sym,Sym) CIs, r)
 fromBytes ss = do
-  v <- MV.replicate 65536 empty
-  r <- fromBytes_ v ss
-  entries <- collect v
+  mv <- MV.replicate 65536 empty
+  r <- fromBytes_ mv ss
+  entries <- collect mv
   return (M.fromDistinctDescList entries, r)
   where
     collect v = go 0 []
@@ -126,10 +126,11 @@ fromBytes ss = do
 
 fromBytes_ :: PrimMonad m =>
   MV.MVector (PrimState m) CIs -> Stream (Of (Index,Sym)) m r -> m r
-fromBytes_ v ss = (S.next ss >>=) $ \case
+fromBytes_ mv ss = (S.next ss >>=) $ \case
   Left r -> return r
-  Right (is, ss') -> fromBytes_0 v is ss'
-{-# INLINE fromBytes_ #-}
+  Right (is, ss') -> fromBytes_0 mv is ss'
+{-# SPECIALIZE fromBytes_ :: MV.MVector RealWorld CIs ->
+                             Stream (Of (Index,Sym)) IO r -> IO r #-}
 
 fromBytes_0 :: PrimMonad m => MV.MVector (PrimState m) CIs -> (Index,Sym) ->
                Stream (Of (Index,Sym)) m r -> m r
@@ -171,8 +172,8 @@ fromBytes_0 mv is0@(i0,s0) ss = (S.next ss >>=) $ \case
   where
     err' :: (Show k, Show v0, Show v1) => k -> v0 -> v1 -> a
     err' = err . ("fromBytes: collision: " ++) . show .:. (,,)
-{-# INLINE fromBytes_0 #-}
-
+{-# SPECIALIZE fromBytes_0 :: MV.MVector RealWorld CIs -> (Index,Sym) ->
+                              Stream (Of (Index,Sym)) IO r -> IO r #-}
 -- NAIVE --
 
 -- | Construction, for every pair of symbols in the given source string,

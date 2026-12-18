@@ -14,11 +14,11 @@ MAX_FILES = 5
 
 # One (linestyle, marker) pair per file; all lines are black.
 STYLES = [
-    ("-",                 "."),
-    ("--",                "s"),
-    ("-.",                "^"),
-    (":",                 "o"),
-    ((0, (5, 1, 1, 1)),   "x"),
+    ("-",                 ""),
+    ("--",                ""),
+    ("-.",                ""),
+    (":",                 ""),
+    ((0, (5, 1, 1, 1)),   ""),
 ]
 
 def read_first_column(path):
@@ -46,7 +46,7 @@ def main():
         print(f"Usage: python plot_csv.py <file1.csv> [file2.csv ... up to {MAX_FILES}]")
         sys.exit(1)
 
-    fig, ax = plt.subplots(figsize=(9, 5))
+    fig, ax = plt.subplots(figsize=(8,8))
 
     for path, (linestyle, marker) in zip(paths, STYLES):
         try:
