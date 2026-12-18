@@ -1,33 +1,25 @@
-{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE OverloadedStrings, LambdaCase #-}
 module Diagram.Progress (module Diagram.Progress) where
 
 import qualified Data.Text.Lazy as Text
 import System.ProgressBar
+
 import Streaming
 import qualified Streaming.Prelude as S
 
--- | Evaluate to WHNF each element of the list and log the progress with
--- a ProgressBar given the length of the list and a label
-pbSeq :: Int -> String -> [a] -> IO [a]
-pbSeq n message as = do
-  pb <- newPB n message
-  S.toList_ $
-    S.mapM (\a -> incPB pb >> return a) $ -- streaming handles Seq
-    S.each as
-
--- | Evaluate to WHNF each element of the list and log the progress with
--- a ProgressBar without knowing the length of the list given a label
-pbSeq' :: String -> [a] -> IO [a]
-pbSeq' message as = do
-  pb <- newPB' message
-  S.toList_ $
-    S.mapM (\a -> incPB pb >> return a) $
-    S.each as
-
 withPB :: MonadIO m => Int -> String -> Stream (Of a) m r -> Stream (Of a) m r
-withPB n message str = do
+withPB n message str0 = do
   pb <- lift $ liftIO $ newPB n message
-  S.mapM (\a -> liftIO (incPB pb) >> return a) str
+  if n < 2000 then S.mapM (\a -> liftIO (incPB pb) >> return a) str0
+    else
+    let sz = n `div` 1000
+        go str = do rest <- S.splitAt (sz - 1) str
+                    (lift (S.next rest) >>=) $ \case
+                      Left r -> return r
+                      Right (a,rest') -> liftIO (incProgress pb sz)
+                                         >> S.yield a
+                                         >> go rest'
+    in go str0
 
 -- | Increment ProgressBar by 1
 incPB :: ProgressBar s -> IO ()
@@ -51,28 +43,6 @@ newPB n message = newProgressBar style 10 (Progress 0 n ())
       , styleCurrent = '#'
       , styleTodo = '-'
       , styleOnComplete = Clear }
-
--- | Create a new ProgressBar for an undetermined amount of work to do
--- given a label
-newPB' :: String -> IO (ProgressBar ())
-newPB' message = newProgressBar style 10 (Progress 0 (2^(28::Int)) ())
-  where
-    style = defStyle
-      { stylePrefix = msg (Text.pack message <> " ") <> customExact
-                      <> msg " " <> customPercentage
-                   -- <> msg " ETA: " <> customETA
-                   -- <> msg " DUR: " <> elapsedTime renderDuration
-      , stylePostfix = mempty
-      , styleDone = '#'
-      , styleCurrent = '#'
-      , styleTodo = '-'
-      , styleOnComplete = Clear }
-
-    customExact = Label $ \progress _ ->
-      Text.pack $ show (progressDone progress) ++ "/??"
-
-    customPercentage = Label $ \_ _ -> "??"
-    -- customETA = Label $ \_ _ -> "∞"
 
 padOrTruncate :: Int -> String -> String
 padOrTruncate width str = case compare len width of
