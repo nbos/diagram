@@ -7,7 +7,7 @@ import qualified Debug.Trace as Trace
 
 import Control.Monad
 import Control.Monad.Extra
-import Control.Monad.Primitive (PrimMonad(PrimState),RealWorld)
+import Control.Monad.Primitive (PrimMonad(PrimState))
 
 import Data.Maybe
 import qualified Data.List as L
@@ -152,8 +152,7 @@ fromStream n str = do
         prevs <- U.unsafeThaw (U.fromList (iLast:[0..iLast-1]++nullIdxs))
         nexts <- U.unsafeThaw (U.fromList ([1..iLast]++0:nullIdxs))
         return (Doubly (Just 0) [] elems prevs nexts, r)
-{-# SPECIALIZE fromStream :: Int -> Stream (Of Int) IO r ->
-                             IO (Doubly U.MVector RealWorld Int, r) #-}
+{-# INLINE fromStream #-}
 
 -- | Read the doubly-linked list into a singly-linked list. Use toStream
 -- to not @sequence@ the reads.Applicative

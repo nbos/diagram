@@ -4,6 +4,7 @@ module Diagram.Progress (module Diagram.Progress) where
 import qualified Data.Text.Lazy as Text
 import System.ProgressBar
 
+import Data.Bits
 import Streaming
 import qualified Streaming.Prelude as S
 
@@ -12,7 +13,7 @@ withPB n message str0 = do
   pb <- lift $ liftIO $ newPB n message
   if n < 2000 then S.mapM (\a -> liftIO (incPB pb) >> return a) str0
     else
-    let sz = n `div` 1000
+    let sz = pow2LE $ n `div` 1000
         go str = do rest <- S.splitAt (sz - 1) str
                     (lift (S.next rest) >>=) $ \case
                       Left r -> return r
@@ -20,9 +21,11 @@ withPB n message str0 = do
                                          >> S.yield a
                                          >> go rest'
     in go str0
+{-# SPECIALIZE withPB :: Int -> String -> Stream (Of a) IO r ->
+                         Stream (Of a) IO r #-}
 
 -- | Increment ProgressBar by 1
-incPB :: ProgressBar s -> IO ()
+incPB :: ProgressBar () -> IO ()
 incPB pb = incProgress pb 1
 
 -- | Create a new ProgressBar given amount of work to do and a label
@@ -51,3 +54,7 @@ padOrTruncate width str = case compare len width of
   GT | width <= 3 -> take width (replicate width '.')
      | otherwise -> take (width - 3) str ++ "..."
   where len = length str
+
+pow2LE :: Int -> Int
+pow2LE n | n < 1 = 1
+         | otherwise = bit $ finiteBitSize n - countLeadingZeros n - 1
