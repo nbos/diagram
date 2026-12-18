@@ -1,3 +1,4 @@
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TupleSections #-}
@@ -7,10 +8,10 @@ import System.IO
 import Control.Lens
 import Control.Monad.State.Strict
 
-import Data.Word (Word8)
+import Data.ByteString (ByteString)
+import qualified Data.ByteString as BS
 import qualified Data.Vector.Unboxed as U
 
-import Streaming
 import qualified Streaming.Prelude as S
 import qualified Streaming.ByteString as Q
 
@@ -36,22 +37,23 @@ data StringState s = ES
 makeLenses ''StringState
 
 fromHandle :: Handle -> IO (StringState RealWorld)
-fromHandle h = flip fromBytes bs . fromInteger @Int =<< liftIO (hFileSize h)
-  where bs = Q.unpack $ Q.fromHandle h
+fromHandle h = hSetBinaryMode h True
+               >> BS.hGetContents h
+               >>= fromByteString
+{-# INLINE fromHandle #-}
 
--- | Construction from bytes given the number of bytes (N)
-fromBytes :: (MonadIO m, PrimMonad m) => Int -> Stream (Of Word8) m r ->
-             m (StringState (PrimState m))
-fromBytes bigN bs = do
-  (allCIs, (dly, ns)) <-
-    CIs.fromBytes $ -- allCIs
-    S.zip (S.enumFrom 0) $ -- zip [0,1,2..] (indexes)
-    D.fromStream @_ @U.MVector bigN $ S.copy $ -- dly
-    S.map fromEnum $ -- i8 -> i64
-    fmap fst $ -- discard r
-    Counts.fromBytes $ S.copy $ -- ns
-    withPB bigN "Reading string for the first time" $ bs
-
+fromByteString :: (MonadIO m, PrimMonad m) =>
+                  ByteString -> m (StringState (PrimState m))
+fromByteString bs = do
+  let bigN = BS.length bs
+  ns <- fmap fst $ Counts.fromBytes $
+        withPB bigN "Counting symbols" $
+        Q.unpack $ Q.fromStrict $ bs
+  dly <- fmap fst $ D.fromStream @_ @U.MVector bigN $
+         withPB bigN "Storing symbols" $
+         S.map fromEnum $ Q.unpack $ Q.fromStrict $ bs
+  allCIs <- fmap fst $ CIs.fromBytes $ S.zip (S.enumFrom 0) $
+            withPB bigN "Indexing construction intervals" $
+            S.map fromEnum $ Q.unpack $ Q.fromStrict $ bs
   return $ ES 256 bigN ns allCIs dly
-{-# SPECIALIZE fromBytes :: Int -> Stream (Of Word8) IO r ->
-                            IO (StringState RealWorld) #-}
+{-# SPECIALIZE fromByteString :: ByteString -> IO (StringState RealWorld) #-}

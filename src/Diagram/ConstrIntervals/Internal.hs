@@ -121,7 +121,8 @@ fromBytes ss = do
               ci <- MV.unsafeRead v i
               go (i + 1) $ if ci == empty then acc
                            else (keyBytes i, ci) : acc
-{-# INLINE fromBytes #-}
+{-# SPECIALIZE fromBytes :: Stream (Of (Index,Sym)) IO r ->
+                            IO (Map (Sym,Sym) CIs, r) #-}
 
 fromBytes_ :: PrimMonad m =>
   MV.MVector (PrimState m) CIs -> Stream (Of (Index,Sym)) m r -> m r
