@@ -44,7 +44,7 @@ fromBytes :: (MonadIO m, PrimMonad m) => Int -> Stream (Of Word8) m r ->
              m (StringState (PrimState m))
 fromBytes bigN bs = do
   (allCIs, (dly, ns)) <-
-    CIs.fromStream $ -- allCIs
+    CIs.fromBytes $ -- allCIs
     S.zip (S.enumFrom 0) $ -- zip [0,1,2..] (indexes)
     D.fromStream @_ @U.MVector bigN $ S.copy $ -- dly
     S.map fromEnum $ -- i8 -> i64

@@ -15,6 +15,7 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.IntMap (IntMap)
 import qualified Data.IntMap as IM
+import qualified Data.Vector.Mutable as MV
 
 import Streaming (Of(..), Stream)
 import qualified Streaming.Prelude as S
@@ -40,10 +41,10 @@ import Diagram.Util
 -- delete\/subtract (have first to resolve each subtracted interval into
 -- its super-interval).
 data CIs = CIs
-  { _jointType :: !JointType      -- :: (u0, u1)
-  , _symCounts :: !Counts -- :: s  --> n
-  , _byHead    :: !(IntMap CI)    -- :: hd --> (hd, shd, len, tl, stl)
-  , _byTail    :: !(IntMap CI) }  -- :: tl --> (hd, shd, len, tl, stl)
+  { _jointType :: !JointType     -- :: (u0, u1)
+  , _symCounts :: !Counts        -- :: s  --> n
+  , _byHead    :: !(IntMap CI)   -- :: hd --> (hd, shd, len, tl, stl)
+  , _byTail    :: !(IntMap CI) } -- :: tl --> (hd, shd, len, tl, stl)
   deriving(Eq) -- TODO: joint count?
 makeLenses ''CIs
 
@@ -88,6 +89,91 @@ singleton is0@(i0,s0) is1@(i1,s1) = CIs jt ns bhd btl
         bhd = IM.singleton i0 ci
         btl = IM.singleton i1 ci
 
+-- OPTIMIZED --
+
+-- | Flat row-major index for a joint @(s0,s1)@.
+bytesKey :: Sym -> Sym -> Int
+bytesKey s0 s1 =
+  fromIntegral s0 * 256 + fromIntegral s1
+{-# INLINE bytesKey #-}
+
+-- | Inverse of 'bytesKey'.
+keyBytes :: Int -> (Sym, Sym)
+keyBytes i = ( fromIntegral (i `div` 256)
+            , fromIntegral (i `mod` 256) )
+{-# INLINE keyBytes #-}
+
+-- | Optimized construction using a 256x256 mutable table of 'CIs'
+-- instead of a 'Map' accumulator.
+fromBytes :: PrimMonad m =>
+  Stream (Of (Index,Sym)) m r -> m (Map (Sym,Sym) CIs, r)
+fromBytes ss = do
+  v <- MV.replicate 65536 empty
+  r <- fromBytes_ v ss
+  entries <- collect v
+  return (M.fromDistinctDescList entries, r)
+  where
+    collect v = go 0 []
+      where
+        go !i !acc
+          | i >= 65536 = return acc
+          | otherwise = do
+              ci <- MV.unsafeRead v i
+              go (i + 1) $ if ci == empty then acc
+                           else (keyBytes i, ci) : acc
+{-# INLINE fromBytes #-}
+
+fromBytes_ :: PrimMonad m =>
+  MV.MVector (PrimState m) CIs -> Stream (Of (Index,Sym)) m r -> m r
+fromBytes_ v ss = (S.next ss >>=) $ \case
+  Left r -> return r
+  Right (is, ss') -> fromBytes_0 v is ss'
+{-# INLINE fromBytes_ #-}
+
+fromBytes_0 :: PrimMonad m => MV.MVector (PrimState m) CIs -> (Index,Sym) ->
+               Stream (Of (Index,Sym)) m r -> m r
+fromBytes_0 mv is0@(i0,s0) ss = (S.next ss >>=) $ \case
+  Left r -> return r
+  Right (is1@(i1,s1), ss')
+    | s0 /= s1 -> do
+        let ci = CI i0 s0 2 i1 s1
+            k  = bytesKey s0 s1
+        old <- MV.unsafeRead mv k
+        let new | old == empty = singleton is0 is1
+                | otherwise = old & (symCounts %~ Counts
+                                     . IM.insertWith (+) s0 1
+                                     . IM.insertWith (+) s1 1
+                                     . fromCounts)
+                              & (byHead %~ IM.insertWithKey err' i0 ci)
+                              & (byTail %~ IM.insertWithKey err' i1 ci)
+        MV.unsafeWrite mv k $! new
+        fromBytes_0 mv (i1,s1) ss'
+
+    | otherwise -> do
+        is :> ss'' <- S.toList $ S.map fst $ S.span ((s0 ==) . snd) ss'
+        let len = length is + 2
+            itl = last (i1 : is)
+            constrlen = (len `div` 2) * 2
+            k = bytesKey s0 s0
+            ci = CI i0 s0 len itl s0
+        old <- MV.unsafeRead mv k
+        let old' | old == empty = empty { _jointType = JT.singleton s0 s0 }
+                 | otherwise = old
+            new = old' & (symCounts %~ Counts
+                          . IM.insertWith (+) s0 constrlen
+                          . fromCounts)
+                  & (byHead %~ IM.insertWithKey err' i0 ci)
+                  & (byTail %~ IM.insertWithKey err' itl ci)
+
+        MV.unsafeWrite mv k $! new
+        fromBytes_0 mv (itl,s0) ss''
+  where
+    err' :: (Show k, Show v0, Show v1) => k -> v0 -> v1 -> a
+    err' = err . ("fromBytes: collision: " ++) . show .:. (,,)
+{-# INLINE fromBytes_0 #-}
+
+-- NAIVE --
+
 -- | Construction, for every pair of symbols in the given source string,
 -- of the set of continuous construction intervals.
 fromStream :: Monad m => Stream (Of (Index,Sym)) m r -> m (Map (Sym,Sym) CIs, r)
@@ -113,9 +199,8 @@ fromStream_0 is0@(i0,s0) ss !m = (S.next ss >>=) $ \case
     | s0 /= s1 -> fromStream_0 (i1,s1) ss' $
       let ci = CI i0 s0 2 i1 s1
       in flip3 M.insertWith (s0,s1) (singleton is0 is1) m $ \_ ->
-        (symCounts %~
-          Counts . IM.insertWith (+) s0 1
-          . IM.insertWith (+) s1 1 . fromCounts)
+        (symCounts %~ Counts . IM.insertWith (+) s0 1
+                      . IM.insertWith (+) s1 1 . fromCounts)
         . (byHead %~ IM.insertWithKey err' i0 ci)
         . (byTail %~ IM.insertWithKey err' i1 ci)
 
@@ -131,11 +216,14 @@ fromStream_0 is0@(i0,s0) ss !m = (S.next ss >>=) $ \case
           (symCounts %~ Counts . IM.insertWith (+) s0 constrlen . fromCounts)
           . (byHead %~ IM.insertWithKey err' i0 ci)
           . (byTail %~ IM.insertWithKey err' itl ci)
-
   where
     err' :: (Show k, Show v0, Show v1) => k -> v0 -> v1 -> a
     err' = err . ("fromStream: collision: " ++) . show .:. (,,)
 {-# INLINE fromStream_0 #-}
+
+-------------
+-- METHODS --
+-------------
 
 -- | Delete a CI which is part of set from the set. Symbol counts will
 -- be messed up if the CI is not member of the of set. Doesn't modify
